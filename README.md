@@ -1,5 +1,8 @@
 # Automation
 
+A fork of [badlogic/pi-roam-automation](https://github.com/badlogic/pi-roam-automation) by Mario Zechner that adds cron
+schedules.
+
 Schedules that wake a session's agent on a timer, or once at a time. You ask the agent ("check my tweets every 13
 hours and tell me what's new", "remind me to call the dentist in 2 hours"); it makes a schedule in its session with its
 schedule tools; at each run the plugin sends the schedule's task to the session's main conversation, and the agent's
@@ -10,29 +13,32 @@ final answer is the run's report. The Pi's owners see every schedule in the codi
 ## Install
 
 Into a running Pi (Pi Roam 1.11 or newer): **Add plugin** on the Plugins page with this repository's address
-(`https://github.com/badlogic/pi-roam-automation`), or from a terminal on the Pi's machine:
+(`https://github.com/dbachelder/pi-roam-automation`), or from a terminal on the Pi's machine:
 
 ```sh
-pi-roam plugin install https://github.com/badlogic/pi-roam-automation
+pi-roam plugin install https://github.com/dbachelder/pi-roam-automation
 ```
 
-It has no runtime dependencies.
+Its one runtime dependency is [croner](https://github.com/Hexagon/croner), which reads the cron expressions and has
+none of its own. Don't run it beside the original: an agent would get both sets of schedule tools.
 
 ## How it works
 
-- **Tools** (`badlogic__automation__tools__<verb>`, behind code mode, the main conversation's only): `schedule({ name,
-  prompt, every?, first? })`, `list()`, `change({ schedule, name?, prompt?, every?, next? })`, `pause`, `resume`,
+- **Tools** (`dbachelder__automation__tools__<verb>`, behind code mode, the main conversation's only): `schedule({ name,
+  prompt, every?, cron?, zone?, first? })`, `list()`, `change({ schedule, name?, prompt?, every?, cron?, zone?, next? })`, `pause`, `resume`,
   `run` (once now, its next run kept) and `remove` (`{ schedule }`). They act on the calling session's schedules alone;
   another session's is refused as unknown. `every` is a whole number and `m`, `h` or `d` (`"90m"`, `"13h"`, `"1d"`),
   15 minutes to 365 days; `first` and `next` are ISO date-times with a zone. At most 20 schedules a session. Each
-  answer says when a schedule runs: `"every 13h"`, `"once at <time>"` or `"ran once at <time>"`.
-- **One-offs:** `schedule` with `first` alone (no `every`) runs once at that time, a minute to a year ahead. For
+  answer says when a schedule runs: `"every 13h"`, `"cron 0 9 * * 1-5 (America/Los_Angeles)"`, `"once at <time>"` or `"ran once at <time>"`.
+- **Cron:** `cron` instead of `every` runs at clock times: "weekdays at 9" is `cron: "0 9 * * 1-5"` with
+  `zone: "America/Los_Angeles"` (the server's zone when left out). [Cron expressions](#cron-expressions) has the rules.
+- **One-offs:** `schedule` with `first` alone (no `every` or `cron`) runs once at that time, a minute to a year ahead. For
   reminders ("remind me to call the dentist in 2 hours", "tomorrow at 9, tell me to send the invoice"), follow-ups
   ("look at the deploy again tonight and tell me whether the errors are gone") and waiting on others ("check back on
   Armin's review of PR #412 this afternoon"). After its run a one-off is done: kept and shown with the time it ran, it
   never runs again by itself. Run now runs it once more and leaves it done; resume is refused; `change` with a new
-  `next` runs it again then, with `every` it repeats from then on. Remove deletes it.
-- **The tools kind** (`badlogic.automation.tools`, one of the agent tools): seeded in Pi, one switch per tool, in a
+  `next` runs it again then, with `every` or `cron` it repeats from then on. Remove deletes it.
+- **The tools kind** (`dbachelder.automation.tools`, one of the agent tools): seeded in Pi, one switch per tool, in a
   place's Settings under Agent tools.
 - **A run** sends, as the plugin (author `Schedule: <name>`), to the session's main conversation of the moment (a
   handoff's new one too): the schedule's name, interval and run number (a one-off: "one-off task") and previous run,
@@ -57,6 +63,31 @@ It has no runtime dependencies.
   On a phone the rail is in the drawer, and the sheet fills the screen:
 
   <img src="docs/3-sheet-phone.png" width="390" alt="A one-off's sheet on a phone: runs once at a time">
+
+## Cron expressions
+
+Five fields: minute, hour, day of month, month, day of week (0 and 7 are Sunday).
+
+| Write | For |
+| --- | --- |
+| `0 9 * * 1-5`, `0 9 * * MON-FRI` | weekdays at 9:00 |
+| `*/20 8-18 * * *` | every 20 minutes from 8:00 to 18:40 |
+| `30 8,17 * * *` | 8:30 and 17:30 |
+| `0 9 L * *`, `0 9 LW * *` | the month's last day, its last weekday |
+| `0 9 15W * *` | the weekday nearest the 15th |
+| `0 9 * * 5#2`, `0 9 * * 5L` | the second Friday, the last one |
+| `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly` | at the start of each |
+
+- A day of month and a day of week together mean either, as in crontab; `+` before the weekday means both
+  (`0 9 13 * +5`: Friday the 13th).
+- When clocks go forward, a fixed time that is skipped runs right after the gap. When they go back, a fixed time that
+  comes twice runs once. A `*` or a step in the minutes or hours runs through both.
+- `first` or `next` with a cron schedule means its first slot from then on.
+- Down to every minute is allowed, and each run is a model call. A slot less than 15 minutes before the next is skipped
+  while the session is working, whatever it is working on; other slots wait their turn.
+- Not taken: seconds, years, `@reboot`, Jenkins' `H`, ranges that wrap (`22-2`: write `22,23,0-2`).
+
+<img src="docs/5-sheet-cron.png" alt="A cron schedule's sheet: its task, expression, time zone and next run">
 
 ## With Discord
 

@@ -1,4 +1,4 @@
-// One schedule's sheet, from its row in the rail's Automations section: its task, interval and next run (a one-off:
+// One schedule's sheet, from its row in the rail's Automations section: its task, interval or cron expression and next run (a one-off:
 // "Runs once at …", or "Ran once at …" once done), last run and its last failure, and Open session, Pause or Resume
 // (none for a one-off that is done), Run now and Delete (asked in place). The owners' overview makes the
 // calls; each refusal shows in the sheet.
@@ -16,7 +16,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { messages } from "./messages.ts";
 import type { ScheduleId, ScheduleRow } from "./own.ts";
-import { everyText, isDone, ONCE } from "./slots.ts";
+import { everyText, isDone, isOnce } from "./slots.ts";
 
 /** The overview's calls on one schedule (`AutomationOverview`'s methods, as the page's reference gives them). */
 type Call = (args: { readonly schedule: ScheduleId }, ctx: Context) => Promise<null>;
@@ -52,7 +52,7 @@ export function ScheduleSheet({
 				<KeyValue.Grid>
 					<KeyValue.Key>{t("task")}</KeyValue.Key>
 					<KeyValue.Value style={{ whiteSpace: "pre-wrap" }}>{row.prompt}</KeyValue.Value>
-					{row.every === ONCE ? (
+					{isOnce(row) ? (
 						<>
 							<KeyValue.Key>{t("when")}</KeyValue.Key>
 							<KeyValue.Value data-automation-once="">
@@ -65,8 +65,21 @@ export function ScheduleSheet({
 						</>
 					) : (
 						<>
-							<KeyValue.Key>{t("every")}</KeyValue.Key>
-							<KeyValue.Value>{everyText(row.every)}</KeyValue.Value>
+							{row.cron === "" ? (
+								<>
+									<KeyValue.Key>{t("every")}</KeyValue.Key>
+									<KeyValue.Value>{everyText(row.every)}</KeyValue.Value>
+								</>
+							) : (
+								<>
+									<KeyValue.Key>{t("cron")}</KeyValue.Key>
+									<KeyValue.Value data-automation-cron="">
+										<code>{row.cron}</code>
+									</KeyValue.Value>
+									<KeyValue.Key>{t("zone")}</KeyValue.Key>
+									<KeyValue.Value>{row.zone}</KeyValue.Value>
+								</>
+							)}
 							<KeyValue.Key>{t("next")}</KeyValue.Key>
 							<KeyValue.Value>{row.paused ? t("paused") : timeText(row.nextAt)}</KeyValue.Value>
 						</>

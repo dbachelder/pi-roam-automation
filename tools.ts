@@ -1,4 +1,4 @@
-// The agents' schedule tools (`badlogic__automation__tools__<verb>`), behind code mode in the tools kind's namespace,
+// The agents' schedule tools (`dbachelder__automation__tools__<verb>`), behind code mode in the tools kind's namespace,
 // the main conversation's only: each call holds the server's `AutomationAgents` for its call scope (`chord`), which
 // acts on the calling session's schedules alone. `list` is a read; the others write.
 
@@ -6,24 +6,35 @@ import { agentTool, arr, described, nul, obj, opt, str } from "@earendil-works/p
 import { chord } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 import { AutomationToolsKind } from "./contract.ts";
-import { AgentSchedule, AutomationAgents, NAME_MAX, PROMPT_MAX, ScheduleId } from "./own.ts";
+import { AgentSchedule, AutomationAgents, CRON_MAX, NAME_MAX, PROMPT_MAX, ScheduleId, ZONE_MAX } from "./own.ts";
 
 /** The namespace's one line in every request's `codemode` section. */
 export const AUTOMATION_DESCRIPTION =
-	"Schedules: wake yourself in this session once at a time (reminders, follow-ups) or on a timer (every 15m to 365d) with a task; each run's final answer is its report.";
+	"Schedules: wake yourself in this session once at a time (reminders, follow-ups) or on a timer (an interval or a cron expression) with a task; each run's final answer is its report.";
 
 /**
- * What every schedule tool needs, on demand (`api("badlogic__automation__tools")`): what a run is, and where its report
+ * What every schedule tool needs, on demand (`api("dbachelder__automation__tools")`): what a run is, and where its report
  * goes. Under code mode's 400 characters.
  */
 export const AUTOMATION_INSTRUCTIONS =
-	"A run sends the prompt to this session's main conversation; your final answer to it is the report (in a Discord " +
-	"channel's session, posted there). Write the prompt as a task for a later you. For a reminder or follow-up (\"in 2 " +
-	'hours", "tomorrow at 9") give `first` alone, no `every`: it runs once. Ids come from schedule\'s or list\'s answers.';
+	"A run sends the prompt to this session's main conversation; your final answer is the report (posted in a Discord " +
+	'channel\'s session). Write the prompt as a task for a later you. A reminder or follow-up ("in 2 hours"): `first` ' +
+	"alone, it runs once. Clock times (\"weekdays at 9\"): `cron` with the person's `zone`. Ids: schedule's, list's answers.";
 
 const Every = described(
 	str({ min: 1, max: 20 }),
-	'How often: a whole number and m, h or d ("90m", "13h", "1d"); at least 15m. Leave it out for a one-off.',
+	'How often: a whole number and m, h or d ("90m", "13h", "1d"); at least 15m. Leave it out for a one-off or with `cron`.',
+);
+
+const CronExpression = described(
+	str({ min: 1, max: CRON_MAX }),
+	'Five cron fields, minute hour day month weekday ("0 9 * * 1-5"), or @hourly, @daily, @weekly, @monthly, @yearly. ' +
+		"Names, lists, ranges, steps, L, W and # work. Not with `every`.",
+);
+
+const Zone = described(
+	str({ min: 1, max: ZONE_MAX }),
+	"The IANA time zone `cron` is read in (\"America/Los_Angeles\"): the person's. Left out: the server's.",
 );
 
 const Time = described(
@@ -40,7 +51,7 @@ const Schedule = described(ScheduleId, "The schedule's id, from list's or schedu
 /** One schedule of this session, by id. */
 const OneSchedule = obj({ schedule: Schedule });
 
-/** A schedule tool's installed name: its verb under the tools kind (`badlogic__automation__tools__<verb>`). */
+/** A schedule tool's installed name: its verb under the tools kind (`dbachelder__automation__tools__<verb>`). */
 function toolName(verb: string): string {
 	return agentTool(AutomationToolsKind.name, verb);
 }
@@ -55,10 +66,20 @@ function scheduleTool() {
 		name: toolName("schedule"),
 		description:
 			"Makes a schedule in this session that sends you `prompt` as a task. With `every` it repeats, the first run at " +
-			"`first` (else one interval from now). Without `every` it is a one-off: it runs once at `first` (then required, " +
+			"`first` (else one interval from now). With `cron` it runs at those clock times in `zone`, also across clock " +
+			"changes, from `first` on if given; each run costs a model call, so more often than every 15 minutes only when " +
+			"asked to. A slot less than 15 minutes before the next is skipped while you work. With neither it is a " +
+			"one-off: it runs once at `first` (then required, " +
 			'a minute to a year ahead): for reminders, follow-ups and waiting on others ("in 2 hours", "tomorrow at 9": ' +
 			"work the time out in the person's zone). At most 20 per session. Answers the schedule.",
-		parameters: obj({ name: Name, prompt: Prompt, every: opt(Every), first: opt(Time) }),
+		parameters: obj({
+			name: Name,
+			prompt: Prompt,
+			every: opt(Every),
+			cron: opt(CronExpression),
+			zone: opt(Zone),
+			first: opt(Time),
+		}),
 		structuredOutputSchema: AgentSchedule,
 		scope: "main",
 		execute: async (args, _api, context) =>
@@ -71,8 +92,9 @@ function listTool() {
 		name: toolName("list"),
 		description:
 			"Lists this session's schedules, the oldest first: each its id, name, prompt, when it runs (`when`: " +
-			'"every 13h", "once at <time>", or "ran once at <time>" for a one-off that is done), its interval (null: a ' +
-			"one-off), whether paused or done, its next and last run (ISO times; next null: none, done; last null: never), " +
+			'"every 13h", "cron 0 9 * * 1-5 (<zone>)", "once at <time>", or "ran once at <time>" for a ' +
+			"one-off that is done), its interval, cron expression and zone (null: none), whether paused or done, its next " +
+			"and last run (ISO times; next null: none, done; last null: never), " +
 			"how many runs it made and its last run's failure (null: none).",
 		parameters: obj({}),
 		structuredOutputSchema: obj({ schedules: arr(AgentSchedule) }),
@@ -88,9 +110,18 @@ function changeTool() {
 		name: toolName("change"),
 		description:
 			"Changes a schedule of this session: only what is given. A new `every` without `next` moves the next run to " +
-			"one new interval from now, and makes a one-off repeat. `next` on a one-off moves its one run (a minute ahead " +
+			"one new interval from now, a new `cron` or `zone` to its next slot; either makes a one-off repeat. `next` on a " +
+			"cron schedule means its first slot from then on. `next` on a one-off moves its one run (a minute ahead " +
 			"at least); on one that is done it runs once more then. Answers the schedule.",
-		parameters: obj({ schedule: Schedule, name: opt(Name), prompt: opt(Prompt), every: opt(Every), next: opt(Time) }),
+		parameters: obj({
+			schedule: Schedule,
+			name: opt(Name),
+			prompt: opt(Prompt),
+			every: opt(Every),
+			cron: opt(CronExpression),
+			zone: opt(Zone),
+			next: opt(Time),
+		}),
 		structuredOutputSchema: AgentSchedule,
 		scope: "main",
 		execute: async (args, _api, context) =>

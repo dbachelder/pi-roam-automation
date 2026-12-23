@@ -1,5 +1,5 @@
-// The automation tools kind (`badlogic.automation.tools`): whether the session's agents get the schedule tools
-// (`badlogic__automation__tools__schedule`, `__list`, `__change`, `__pause`, `__resume`, `__run`, `__remove`), one
+// The automation tools kind (`dbachelder.automation.tools`): whether the session's agents get the schedule tools
+// (`dbachelder__automation__tools__schedule`, `__list`, `__change`, `__pause`, `__resume`, `__run`, `__remove`), one
 // switch each. The plugin seeds one in Pi, so every session has them unless a place hides it or a nearer one overrides
 // it. Data only: every facet imports it.
 

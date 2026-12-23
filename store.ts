@@ -3,10 +3,9 @@
 // schedule due runs (`runs.ts`): its task sent to its session's main conversation. The store checks no caller: a call
 // names its scope (`Scope`), the agents' object the calling session, the owners' object any.
 //
-// A one-off needs no column of its own: its interval is `ONCE` (0, which no repeating schedule has: they run every
-// 15 minutes at least), and once its slot ran its next run is `NO_RUN` (0, no time a schedule is set to): done is
-// "no next run", kept out of the due queries by `nextAt > NO_RUN`. So the table stays at version 1 and the rows stored
-// before one-offs existed read as they did.
+// A one-off needs no column of its own: its interval is `ONCE` (0) and it has no cron expression (`isOnce`), and once
+// its slot ran its next run is `NO_RUN` (0, no time a schedule is set to): done is "no next run", kept out of the due
+// queries by `nextAt > NO_RUN`.
 
 import {
 	and,
@@ -30,11 +29,12 @@ import {
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { cronFirst, nextAfter } from "./cron.ts";
 import { AutomationStore, type Scope } from "./own.server.ts";
 import { OVERVIEW_MAX, SCHEDULES_MAX, type ScheduleId, type ScheduleRow } from "./own.ts";
 import { automationPlugin } from "./plugin.ts";
-import { type RunKind, runSchedule } from "./runs.ts";
-import { afterRun, isDone, NO_RUN, nextSlot, ONCE, onceTime } from "./slots.ts";
+import { type RunKind, type RunOutcome, runSchedule } from "./runs.ts";
+import { isDone, isOnce, NO_RUN, onceTime } from "./slots.ts";
 
 /** A schedule's id as a column: a column takes no bounds (the schema's are the arguments'). */
 const ScheduleColumn = str<ScheduleId>();
@@ -48,6 +48,8 @@ const Schedules = automationPlugin.table("schedules", {
 		name: str(),
 		prompt: str(),
 		every: int(),
+		cron: str(),
+		zone: str(),
 		paused: bool(),
 		nextAt: EpochMsSchema,
 		lastAt: EpochMsSchema,
@@ -148,14 +150,10 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		/**
 		 * Writes how run `kind` of `schedule` went (`error`: `""` for sent), at `at`: its count and times, and for a slot's
 		 * run the next slot after `at` (a one-off: none, it is done), unless the schedule's next run changed meanwhile (a
-		 * change, a resume). `gone`: the session is no more, the schedule goes with it.
+		 * change, a resume). `gone`: the session is no more, the schedule goes with it; `skipped`: nothing was sent, only
+		 * the next slot is written.
 		 */
-		const ran = (
-			schedule: ScheduleId,
-			kind: RunKind,
-			outcome: { readonly error: string; readonly gone: boolean },
-			ctx: Ctx<PiRoamPrincipal>,
-		) =>
+		const ran = (schedule: ScheduleId, kind: RunKind, outcome: RunOutcome, ctx: Ctx<PiRoamPrincipal>) =>
 			self.tx(async (tx) => {
 				const row = await tx.get(schedules, { schedule });
 				if (row === undefined) return;
@@ -169,10 +167,8 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					schedules,
 					{ schedule },
 					{
-						lastAt: at,
-						runs: row.runs + 1,
-						lastError: outcome.error,
-						...(moved ? { nextAt: epochOf(afterRun(kind.due, row.every, at)) } : {}),
+						...(outcome.skipped ? {} : { lastAt: at, runs: row.runs + 1, lastError: outcome.error }),
+						...(moved ? { nextAt: epochOf(nextAfter(row, kind.due, at)) } : {}),
 					},
 				);
 			}, ctx);
@@ -204,9 +200,9 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 
 		return {
 			all: self.derive([all], ([rows]) => ({ rows: rows.slice(0, OVERVIEW_MAX), more: rows.length > OVERVIEW_MAX })),
-			make: ({ session, name, prompt, every, first, soonest }, ctx) =>
+			make: ({ session, name, prompt, timing, first, soonest }, ctx) =>
 				self.tx(async (tx) => {
-					if (every === ONCE) soonEnough(first, soonest);
+					if (isOnce(timing)) soonEnough(first, soonest);
 					const own = await tx.page(schedules, ofSession(session), SCHEDULES_MAX);
 					if (own.items.length >= SCHEDULES_MAX)
 						throw invalid(
@@ -218,7 +214,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						session,
 						name,
 						prompt,
-						every,
+						...timing,
 						paused: false,
 						nextAt: first,
 						lastAt: epochOf(0),
@@ -231,23 +227,25 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				}, ctx),
 			ofSession: ({ session }, ctx) =>
 				self.tx(async (tx) => (await tx.page(schedules, ofSession(session), SCHEDULES_MAX)).items, ctx),
-			change: ({ schedule, scope, name, prompt, every, next, soonest }, ctx) =>
+			change: ({ schedule, scope, name, prompt, timing, next, soonest }, ctx) =>
 				update(
 					schedule,
 					scope,
 					(row, now) => {
+						const { every, cron, zone } = timing ?? row;
 						// A one-off staying one gets its run moved (done or not: it runs again then), no sooner than `soonest`.
-						if (next !== undefined && (every ?? row.every) === ONCE) soonEnough(next, soonest);
+						if (next !== undefined && isOnce({ every, cron })) soonEnough(next, soonest);
+						const moved = next !== undefined || timing !== undefined;
 						return {
 							...(name === undefined ? {} : { name }),
 							...(prompt === undefined ? {} : { prompt }),
-							...(every === undefined ? {} : { every }),
+							...(timing ?? {}),
 							// A new interval without a new next run: the next run one new interval from now.
-							...(next !== undefined
-								? { nextAt: next }
-								: every !== undefined
-									? { nextAt: epochOf(now + every * 60_000) }
-									: {}),
+							...(!moved
+								? {}
+								: cron !== ""
+									? { nextAt: epochOf(cronFirst(cron, zone, next, now)) }
+									: { nextAt: next ?? epochOf(now + every * 60_000) }),
 						};
 					},
 					ctx,
@@ -270,10 +268,10 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					scope,
 					(row, now) => {
 						if (isDone(row.nextAt)) throw done(schedule, "resume");
-						const missed = row.nextAt <= now && row.every !== ONCE;
+						const missed = row.nextAt <= now && !isOnce(row);
 						return {
 							paused: false,
-							...(missed ? { nextAt: epochOf(nextSlot(row.nextAt, row.every, now)) } : {}),
+							...(missed ? { nextAt: epochOf(nextAfter(row, row.nextAt, now)) } : {}),
 						};
 					},
 					ctx,
@@ -310,7 +308,7 @@ function done(schedule: ScheduleId, verb: "pause" | "resume") {
 	return invalid(
 		"args",
 		`automation: can't ${verb} schedule ${schedule}: it is a one-off that ran and is done. To run it again, change ` +
-			"its next run (`next`) or give it an interval (`every`); run runs it once now.",
+			"its next run (`next`) or make it repeat (`every`, `cron`); run runs it once now.",
 	);
 }
 

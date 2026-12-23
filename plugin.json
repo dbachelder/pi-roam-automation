@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
-	"name": "badlogic.automation",
-	"version": "0.1.0",
+	"name": "dbachelder.automation",
+	"version": "0.2.0",
 	"title": "Automation",
 	"description": "Schedules that wake a session's agent on a timer: the agent sets them up, each run's input is the schedule's task, its answer the report.",
 	"icon": "calendar_month",

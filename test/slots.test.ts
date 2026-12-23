@@ -86,9 +86,13 @@ describe("one-offs", () => {
 	});
 
 	it("say when they run: once at a time, or that they ran", () => {
-		assert.equal(whenText({ every: ONCE, nextAt: now, lastAt: 0 }), "once at 2027-01-05T09:00:00.000Z");
-		assert.equal(whenText({ every: ONCE, nextAt: NO_RUN, lastAt: now }), "ran once at 2027-01-05T09:00:00.000Z");
-		assert.equal(whenText({ every: 13 * 60, nextAt: now, lastAt: 0 }), "every 13h");
+		const none = { cron: "", zone: "" };
+		assert.equal(whenText({ ...none, every: ONCE, nextAt: now, lastAt: 0 }), "once at 2027-01-05T09:00:00.000Z");
+		assert.equal(
+			whenText({ ...none, every: ONCE, nextAt: NO_RUN, lastAt: now }),
+			"ran once at 2027-01-05T09:00:00.000Z",
+		);
+		assert.equal(whenText({ ...none, every: 13 * 60, nextAt: now, lastAt: 0 }), "every 13h");
 	});
 
 	it("run no sooner than the soonest time given: a minute ahead for the agents", () => {

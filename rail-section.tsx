@@ -23,7 +23,7 @@ import { messages } from "./messages.ts";
 import { AutomationOverview, type ScheduleRow } from "./own.ts";
 import { automationPlugin } from "./plugin.ts";
 import { type OverviewCalls, ScheduleSheet } from "./schedule-sheet.tsx";
-import { isDone, ONCE } from "./slots.ts";
+import { isDone, isOnce } from "./slots.ts";
 
 /** What the section reads of the overview. */
 const READ = ["schedules"] as const;
@@ -119,7 +119,7 @@ function When({ row, now }: { readonly row: ScheduleRow; readonly now: number })
 	if (isDone(row.nextAt)) return t("done");
 	if (row.paused) return t("paused");
 	const until = untilText(row.nextAt - now, t);
-	return row.every === ONCE ? t("once", until) : until;
+	return isOnce(row) ? t("once", until) : until;
 }
 
 /** How long until a run `ms` from now, in its largest whole unit; "due now" once it is due. */

@@ -2,7 +2,7 @@
 // time. A schedule's slots are its next run's time plus whole intervals: a run late by several intervals (Pi was down,
 // the schedule waited behind a busy one) runs once, and the next one is the first slot after it. A one-off (interval
 // `ONCE`) runs once, at its next run; after that run it has none (`NO_RUN`): it is done. Pure: every facet and the
-// tests import it.
+// tests import it. Cron schedules' slots are `cron.ts`'s, the server's alone.
 
 /** The shortest interval, in minutes: a schedule wakes a model at most four times an hour. */
 export const EVERY_MIN = 15;
@@ -13,8 +13,16 @@ export const EVERY_MAX = 365 * 24 * 60;
 /** How far ahead a schedule's first or next run may be set, in milliseconds: a year. */
 export const AHEAD_MAX_MS = 365 * 24 * 60 * 60_000;
 
-/** A one-off's interval: it runs once, at its next run. */
+/** A one-off's interval: it runs once, at its next run. A cron schedule has it too (`isOnce` tells them apart). */
 export const ONCE = 0;
+
+/** What says when a schedule runs: a cron expression in a time zone (both `""`: none), else an interval or `ONCE`. */
+export type Timing = { readonly every: number; readonly cron: string; readonly zone: string };
+
+/** Whether a schedule is a one-off: neither an interval nor a cron expression. */
+export function isOnce(timing: Pick<Timing, "every" | "cron">): boolean {
+	return timing.every === ONCE && timing.cron === "";
+}
 
 /** The next run of a schedule that has none: a one-off after its run (done). */
 export const NO_RUN = 0;
@@ -75,13 +83,18 @@ export function afterRun(due: number, minutes: number, now: number): number {
 }
 
 /**
- * When a schedule runs, in the agents' words: "every 13h", "once at <ISO time>", or "ran once at <ISO time>" (its last
- * run) for a one-off that is done.
+ * When a schedule runs, in the agents' words: "every 13h", "cron 0 9 * * 1-5 (America/Los_Angeles)", "once at <ISO
+ * time>", or "ran once at <ISO time>" (its last run) for a one-off that is done.
  */
-export function whenText(row: { readonly every: number; readonly nextAt: number; readonly lastAt: number }): string {
-	if (row.every !== ONCE) return `every ${everyText(row.every)}`;
+export function whenText(row: Timing & { readonly nextAt: number; readonly lastAt: number }): string {
+	if (!isOnce(row)) return repeatText(row);
 	if (isDone(row.nextAt)) return `ran once at ${new Date(row.lastAt).toISOString()}`;
 	return `once at ${new Date(row.nextAt).toISOString()}`;
+}
+
+/** How a repeating schedule repeats: "every 13h" or "cron 0 9 * * 1-5 (America/Los_Angeles)". */
+export function repeatText(timing: Timing): string {
+	return timing.cron === "" ? `every ${everyText(timing.every)}` : `cron ${timing.cron} (${timing.zone})`;
 }
 
 /** What `parseTime` answers: the time in milliseconds, or why the text is none. */

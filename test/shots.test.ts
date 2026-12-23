@@ -1,7 +1,7 @@
 // The README's screenshots, from a real Pi Roam server with this plugin and a faux model: three sessions' agents make
 // five schedules (one runs at once and is answered, one is paused, a one-off reminder in two hours, a one-off follow-up
-// that ran and is done), then the coding rail's Automations section, the follow-up's sheet on a desktop, the
-// reminder's on a phone, and the session the tweets' run arrived in. A browser test: it runs only with
+// that ran and is done), then the coding rail's Automations section, the follow-up's and the cron schedule's
+// sheets on a desktop, the reminder's on a phone, and the session the tweets' run arrived in. A browser test: it runs only with
 // `CHROMIUM_BIN` and `AUTOMATION_SHOTS` naming the folder the PNGs go to (`docs/`).
 
 import { cp, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
@@ -63,7 +63,7 @@ function script(code: string): string {
 	return callAnswer("codemode", { code });
 }
 
-const TOOLS = "tools.badlogic__automation__tools__";
+const TOOLS = "tools.dbachelder__automation__tools__";
 
 /** The first session's agent: schedules the tweets every 13 hours, due a minute ago, then answers its run. */
 const TWEETS_SCRIPT = [
@@ -89,8 +89,7 @@ const TWEETS_SCRIPT = [
  */
 const NEWS_SCRIPT = [
 	script(
-		"const at = new Date(); at.setDate(at.getDate() + 1); at.setHours(7, 0, 0, 0);\n" +
-			`await ${TOOLS}schedule({ name: 'Morning news', every: '1d', first: at.toISOString(), ` +
+		`await ${TOOLS}schedule({ name: 'Morning news', cron: '0 7 * * *', zone: 'Europe/Vienna', ` +
 			"prompt: 'Summarize the morning news: tech, Austria, the world. Five bullet points at most.' });\n" +
 			`const audit = await ${TOOLS}schedule({ name: 'Dependency audit', every: '7d', ` +
 			"prompt: 'Run npm audit in the project and report new advisories.' });\n" +
@@ -163,6 +162,13 @@ it("leaves the README's screenshots", BROWSER, async () => {
 		await b.escape();
 		await b.wait(`document.querySelector("[data-automation-sheet]") === null`);
 
+		await b.click(manage("Morning news"));
+		await b.wait(`document.querySelector("[data-automation-cron]") !== null`);
+		await b.settled("[data-automation-sheet]");
+		await shot(b, "5-sheet-cron");
+		await b.escape();
+		await b.wait(`document.querySelector("[data-automation-sheet]") === null`);
+
 		await sharp(b, PHONE);
 		await b.reload();
 		await b.click("[data-coding-rail-open]");
@@ -191,6 +197,8 @@ async function pluginCopy(): Promise<string> {
 	for (const name of await readdir(ROOT))
 		if (/\.(ts|tsx|json|md)$/.test(name) && name !== "package-lock.json")
 			await cp(join(ROOT, name), join(copy, name));
+	// Its one dependency, which the server bundles.
+	await cp(join(ROOT, "node_modules/croner"), join(copy, "node_modules/croner"), { recursive: true });
 	return copy;
 }
 

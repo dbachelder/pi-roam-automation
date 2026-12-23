@@ -1,6 +1,6 @@
 {
-	"name": "badlogic-automation",
-	"version": "0.1.0",
+	"name": "@dbachelder/pi-roam-automation",
+	"version": "0.2.0",
 	"description": "Schedules that wake a session's agent on a timer: the agent sets them up, each run's input is the schedule's task, its answer the report.",
 	"keywords": [
 		"pi-roam-plugin"
@@ -8,7 +8,7 @@
 	"license": "MIT",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/badlogic/pi-roam-automation.git"
+		"url": "git+https://github.com/dbachelder/pi-roam-automation.git"
 	},
 	"type": "module",
 	"exports": {
@@ -16,6 +16,9 @@
 	},
 	"engines": {
 		"node": ">=26.15.1"
+	},
+	"dependencies": {
+		"croner": "11.2.0"
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-roam": "^1.11.0"

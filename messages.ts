@@ -30,6 +30,8 @@ export const messages = automationPlugin.messages({
 		// The schedule's sheet.
 		task: "Task",
 		every: "Every",
+		cron: "Cron",
+		zone: "Time zone",
 		when: "When",
 		runsOnce: (at: string) => `Runs once at ${at}`,
 		ranOnce: (at: string) => `Ran once at ${at}`,
@@ -69,6 +71,8 @@ export const messages = automationPlugin.messages({
 		manage: (name: string) => `${name} verwalten`,
 		task: "Aufgabe",
 		every: "Alle",
+		cron: "Cron",
+		zone: "Zeitzone",
 		when: "Wann",
 		runsOnce: (at: string) => `Läuft einmal am ${at}`,
 		ranOnce: (at: string) => `Lief einmal am ${at}`,

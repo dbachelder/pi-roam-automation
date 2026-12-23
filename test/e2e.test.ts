@@ -60,6 +60,8 @@ async function pluginCopy(): Promise<string> {
 	for (const name of await readdir(ROOT))
 		if (/\.(ts|tsx|json|md)$/.test(name) && name !== "package-lock.json")
 			await cp(join(ROOT, name), join(copy, name));
+	// Its one dependency, which the server bundles.
+	await cp(join(ROOT, "node_modules/croner"), join(copy, "node_modules/croner"), { recursive: true });
 	return copy;
 }
 
@@ -71,7 +73,7 @@ function script(code: string): string {
 /** The first session's agent: schedules "News" every hour, due a minute ago, then answers each run. */
 const FIRST_SCRIPT = [
 	script(
-		"return await tools.badlogic__automation__tools__schedule({ name: 'News', prompt: 'Check the news', " +
+		"return await tools.dbachelder__automation__tools__schedule({ name: 'News', prompt: 'Check the news', " +
 			"every: '1h', first: new Date(Date.now() - 60000).toISOString() });",
 	),
 	"Scheduled.",
@@ -152,7 +154,7 @@ function pluginInputs(session: SessionId, count: number): Promise<readonly Entry
 		const ofPlugin = (view: ConversationView | null) =>
 			(view?.entries ?? []).filter((entry) => {
 				const author = inputAuthor(entry);
-				return author?.kind === "plugin" && author.plugin === "badlogic.automation";
+				return author?.kind === "plugin" && author.plugin === "dbachelder.automation";
 			});
 		const view = (await until(
 			read.view,
@@ -229,7 +231,7 @@ it("lets the owners run, pause, resume and delete any schedule", async () => {
 
 /** A code mode answer making the one-off "Reminder", due 1.5 s from when it runs. */
 const REMINDER = script(
-	"return await tools.badlogic__automation__tools__schedule({ name: 'Reminder', prompt: 'Remind me to call Ann', " +
+	"return await tools.dbachelder__automation__tools__schedule({ name: 'Reminder', prompt: 'Remind me to call Ann', " +
 		"first: new Date(Date.now() + 1500).toISOString() });",
 );
 
@@ -291,7 +293,7 @@ it("runs a one-off once at its time and keeps it done: run now runs it again, re
 
 it("moves a done one-off to a new time, where it runs again, and makes it repeat with an interval", async () => {
 	process.env.AUTOMATION_ONCE_LEAD_MS = "500";
-	const tools = "tools.badlogic__automation__tools__";
+	const tools = "tools.dbachelder__automation__tools__";
 	const mine = `(await ${tools}list({})).schedules[0].schedule`;
 	await sessionsAnswer([
 		REMINDER,
@@ -316,6 +318,53 @@ it("moves a done one-off to a new time, where it runs again, and makes it repeat
 	assert.match(JSON.stringify(entries), /every 1h/);
 });
 
+it("makes a cron schedule, changes its zone alone, and turns it into an interval", async () => {
+	const tools = "tools.dbachelder__automation__tools__";
+	const mine = `(await ${tools}list({})).schedules[0].schedule`;
+	await sessionsAnswer([
+		script(
+			`return await ${tools}schedule({ name: 'Brief', prompt: 'The morning brief', cron: '0 9 * * MON-FRI', ` +
+				"zone: 'America/New_York' });",
+		),
+		"Scheduled.",
+		script(`return await ${tools}change({ schedule: ${mine}, zone: 'America/Los_Angeles' });`),
+		"Moved west.",
+		script(`return await ${tools}change({ schedule: ${mine}, every: '1h' });`),
+		"Hourly.",
+		script(
+			`try { return await ${tools}schedule({ name: 'Bad', prompt: 'x', cron: '0 9 * *' }); } ` +
+				"catch (error) { return 'refused: ' + error.message; }",
+		),
+		"Refused.",
+	]);
+	const hourIn = (zone: string, at: number) =>
+		new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short", hour: "numeric", hourCycle: "h23" }).format(
+			at,
+		);
+	const session = await newSession("Brief");
+	await say(session, "Brief me on weekdays at 9");
+	const [made] = await overview((rows) => rows.length === 1, "the cron schedule");
+	assert.equal(made!.cron, "0 9 * * MON-FRI");
+	assert.match(hourIn("America/New_York", made!.nextAt), /^(Mon|Tue|Wed|Thu|Fri), 09$/);
+	await as(owner, async (ctx) => (await ctx.get(AutomationOverview, {})).pause({ schedule: made!.schedule }, ctx));
+	await as(owner, async (ctx) => (await ctx.get(AutomationOverview, {})).resume({ schedule: made!.schedule }, ctx));
+	const [resumed] = await overview((rows) => rows[0]?.paused === false, "resumed");
+	assert.equal(resumed!.nextAt, made!.nextAt);
+	await say(session, "I moved to the west coast");
+	const [west] = await overview((rows) => rows[0]?.zone === "America/Los_Angeles", "the new zone");
+	assert.equal(west!.cron, "0 9 * * MON-FRI");
+	assert.match(hourIn("America/Los_Angeles", west!.nextAt), /^(Mon|Tue|Wed|Thu|Fri), 09$/);
+	await say(session, "Every hour instead");
+	const [hourly] = await overview((rows) => rows[0]?.every === 60, "the interval");
+	assert.equal(hourly!.cron, "");
+	assert.equal(hourly!.zone, "");
+	await say(session, "And a bad one");
+	const entries = await entriesOf(session, (all) => JSON.stringify(all).includes("Refused."), "the refusal");
+	assert.match(JSON.stringify(entries), /cron 0 9 \* \* MON-FRI \(America\/New_York\)/);
+	assert.match(JSON.stringify(entries), /refused: .*write five fields/);
+	assert.equal((await overview((rows) => rows.length > 0, "one schedule")).length, 1);
+});
+
 it("refuses the overview to a person who is no owner", async () => {
 	const ann = await person(t, { name: "Ann", in: [pi], role: "admin" }, context);
 	await assert.rejects(
@@ -333,7 +382,7 @@ it("keeps another session's agent off a schedule: unknown to it, unchanged", asy
 	const [row] = await overview((rows) => rows[0]?.runs === 1, "the first run");
 	await sessionsAnswer([
 		script(
-			"try { await tools.badlogic__automation__tools__pause({ schedule: " +
+			"try { await tools.dbachelder__automation__tools__pause({ schedule: " +
 				`${JSON.stringify(row!.schedule)} }); return 'paused'; } catch (error) { return 'refused: ' + error.message; }`,
 		),
 		"Done.",
