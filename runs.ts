@@ -70,7 +70,7 @@ const SKIPPED: RunOutcome = { error: "", gone: false, skipped: true };
 
 /**
  * Sends `row`'s task to its session as the server, unless the session is archived or gone. A wait's slot checks its gate
- * first, without a model, and sends only once that ends the wait.
+ * first, the agent asleep, and sends only once that ends the wait.
  */
 function deliver(row: ScheduleRow, kind: RunKind, { runtime, keep, now }: RunDeps, ctx: Ctx<PiRoamPrincipal>) {
 	return runtime.host.root(async (root): Promise<RunOutcome> => {
@@ -90,7 +90,7 @@ function deliver(row: ScheduleRow, kind: RunKind, { runtime, keep, now }: RunDep
 			const failed = check.kind === "broken" || check.kind === "unreachable";
 			if (end === undefined)
 				return { ...SENT, error: failed ? check.said.slice(0, 500) : "", gate: { value: gate, over: false } };
-			// A check takes up to minutes: a wait paused or removed meanwhile wakes nobody, one renamed says its new words.
+			// A check may take minutes: a wait paused or removed meanwhile wakes nobody, one renamed says its new words.
 			const current = await now(row.schedule, ctx);
 			if (current === undefined || current.paused) return { ...SENT, gate: { value: wait, over: false } };
 			task = current;
@@ -102,7 +102,11 @@ function deliver(row: ScheduleRow, kind: RunKind, { runtime, keep, now }: RunDep
 		await control.send(
 			{
 				text: taskText(task, ended).slice(0, SAID_MAX),
-				author: { kind: "plugin", plugin: automationPlugin.name, name: `Schedule: ${row.name}` },
+				author: {
+					kind: "plugin",
+					plugin: automationPlugin.name,
+					name: `${ended === undefined ? "Schedule:" : WAIT_OVER} ${task.name}`,
+				},
 				requestId: `automation:${row.schedule}:${kind.kind === "slot" ? kind.due : `now-${kind.at}`}`,
 				whenBusy: "followUp",
 			},
@@ -111,6 +115,9 @@ function deliver(row: ScheduleRow, kind: RunKind, { runtime, keep, now }: RunDep
 		return ended === undefined ? SENT : { ...SENT, gate: { value: ended.gate, over: true } };
 	}, ctx);
 }
+
+/** What the author's name of a finished wait's input starts with: the Threads plugin ends a snooze by it. */
+const WAIT_OVER = "Wait over:";
 
 /** What a run asks the agent (English: prompts are never translated); `ended`: how the wait it ends went. */
 export function taskText(row: ScheduleRow, ended?: { readonly gate: Gate; readonly end: WaitEnd }): string {

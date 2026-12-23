@@ -24,7 +24,7 @@ import {
 
 /** The namespace's one line in every request's `codemode` section. */
 export const AUTOMATION_DESCRIPTION =
-	"Schedules: wake yourself in this session once at a time (reminders, follow-ups) or on a timer (an interval or a cron expression) with a task, or when a gate passes (a PR is merged, a service is healthy: a script checks, without a model); each run's final answer is its report.";
+	"Schedules: wake yourself in this session once at a time (reminders, follow-ups) or on a timer (an interval or a cron expression) with a task, or when a gate passes (a PR is merged, a service is healthy: a script checks while you sleep); each run's final answer is its report.";
 
 /**
  * What every schedule tool needs, on demand (`api("dbachelder__automation__tools")`): what a run is, and where its report
@@ -216,14 +216,15 @@ function waitTool(locationOf: LocationOf) {
 		name: toolName("wait"),
 		description:
 			"Wakes you once with `prompt` when a gate passes: a script of the machine's library that the server runs every " +
-			"few minutes, without a model. Checked now first: `passed` true means it passed already, nothing is made, go on; " +
+			"few minutes while you sleep. Checked now first: `passed` true means it passed already, nothing is made, go on; " +
 			"a gate that doesn't work is refused with its output. Otherwise end your turn: you are woken when it passes, at " +
 			"`until` if it hasn't by then, or once it has been failing for an hour; the input says which. Answers " +
 			"{ passed, output, schedule }: the wait is a schedule to list, pause, resume and remove.\n" +
 			"Look in `gates` first. No gate fits: write a general one there (arguments for what varies, no ids or secrets " +
 			"in it), executable, with a leading comment: what it waits for, `Usage:`, an example, its exit codes. Exit 0: " +
-			"passed; 1: not yet; anything else: it couldn't tell. It only reads, never calls a model, takes under 2 " +
-			"minutes, and prints a line on what it saw.",
+			"passed; 1: not yet; anything else: it couldn't tell. It only reads, takes under 10 minutes, and prints a line on " +
+			"what it saw. Prefer a plain script. One that asks a small model is for what only an MCP server can answer: give " +
+			"it a question with a clear yes or no and an `every` of 10m or more.",
 		parameters: obj({
 			name: Name,
 			prompt: described(str({ min: 1, max: PROMPT_MAX }), "What to continue with then, written for a later you."),

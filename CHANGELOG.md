@@ -1,3 +1,15 @@
+## [0.4.0]
+
+### Added
+
+- The input of a wait that is over is named "Wait over: …" instead of "Schedule: …". The Threads plugin (0.6.0) ends the
+  session's snooze by it.
+
+### Changed
+
+- A gate may take 10 minutes instead of 2, and may ask a small model where only an MCP server has the answer. Agents are
+  told to prefer a plain script, and to check such a gate every 10 minutes or slower.
+
 ## [0.3.0]
 
 ### Added

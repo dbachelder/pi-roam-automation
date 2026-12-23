@@ -462,6 +462,9 @@ it("waits on a gate without waking the agent, then wakes it once when the gate p
 	assert.equal(before.filter((entry) => inputAuthor(entry)?.kind === "plugin").length, 0);
 	await writeFile(file, "");
 	const [input] = await pluginInputs(session, 1);
+	// The Threads plugin ends a snooze by this name.
+	const author = inputAuthor(input!);
+	assert.match(author?.kind === "plugin" ? author.name : "", /^Wait over: /);
 	const text = JSON.stringify(input!.model);
 	assert.match(text, /The gate .* passed\./);
 	// The argument reached the script as it was: no shell read it.

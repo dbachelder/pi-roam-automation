@@ -19,8 +19,8 @@ import type { Gate, GateScript } from "./own.ts";
 /** The library's folder, below the machine's home: shared by every session and any other tool on it. */
 export const GATES_FOLDER = ".agents/gates";
 
-/** How long one check may take. */
-const CHECK_TIMEOUT_MS = 2 * 60_000;
+/** How long one check may take: one that asks a small model through an MCP server takes a while. */
+const CHECK_TIMEOUT_MS = 10 * 60_000;
 
 /** How much of a check's output is kept: its end. */
 const SAID_KEPT = 2000;

@@ -1,7 +1,7 @@
 # Automation
 
 A fork of [badlogic/pi-roam-automation](https://github.com/badlogic/pi-roam-automation) by Mario Zechner that adds cron
-schedules and [gates](#gates): "go on once the PR is merged", checked by a script, without a model.
+schedules and [gates](#gates): "go on once the PR is merged", checked by a script while the agent sleeps.
 
 Schedules that wake a session's agent on a timer, or once at a time. You ask the agent ("check my tweets every 13
 hours and tell me what's new", "remind me to call the dentist in 2 hours"); it makes a schedule in its session with its
@@ -93,7 +93,7 @@ Five fields: minute, hour, day of month, month, day of week (0 and 7 are Sunday)
 
 "Go on once PR 412 is merged", "tell me when the service is healthy again": the agent calls `wait({ name, prompt, gate,
 args?, every?, until })` and ends its turn. The server runs the gate every `every` (1 minute to 1 day, 5 minutes when left
-out), and no model runs until the wait is over:
+out), and the agent isn't woken until the wait is over:
 
 - **It passes:** the agent gets `prompt`, with what the gate printed.
 - **`until` comes first:** the agent is woken and told that the gate has not passed.
@@ -102,6 +102,9 @@ out), and no model runs until the wait is over:
 
 A wait ends once. It is a schedule like the others: listed, paused, resumed and removed the same way, one of the 20 a
 session may have. Run now sends its prompt without asking the gate and leaves the wait as it is.
+
+With [Threads](https://github.com/dbachelder/pi-roam-threads) 0.6.0 or newer, a wait that is over also ends the
+session's snooze there. Neither plugin needs the other.
 
 <img src="docs/6-sheet-gate.png" alt="A wait's sheet: the gate and its arguments, how often it was checked, its last answer and the deadline">
 
@@ -125,8 +128,11 @@ case $state in MERGED) exit 0 ;; OPEN) exit 1 ;; *) exit 3 ;; esac
 
 - **Exit codes:** 0 passed, 1 not yet, anything else: it couldn't tell. `wait` runs the gate once at the start: one that
   can't tell is refused with its output, and one that passed already makes no wait.
-- It gets 2 minutes, works in the session's folder, and the last 2000 characters it prints are kept.
-- It should only read, and never call a model: it runs unattended, again and again.
+- It gets 10 minutes, works in the session's folder, and the last 2000 characters it prints are kept.
+- It should only read: it runs unattended, again and again.
+- Prefer a plain script. What only an MCP server can answer (Slack, a calendar) may take a gate that asks a small model,
+  such as one running `claude -p --model haiku` with only the tools it needs. Each check then costs a model call, so
+  give it an `every` of 10 minutes or more.
 
 ### What may run
 
