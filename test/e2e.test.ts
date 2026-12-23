@@ -6,7 +6,7 @@
 // case.
 
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readdir, rm } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
@@ -187,6 +187,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
 	delete process.env.AUTOMATION_ONCE_LEAD_MS;
+	delete process.env.AUTOMATION_CHECK_MS;
 	await t?.close(context);
 	if (plugin !== undefined) await rm(plugin, { recursive: true, force: true });
 });
@@ -403,4 +404,141 @@ it("keeps another session's agent off a schedule: unknown to it, unchanged", asy
 	assert.match(JSON.stringify(answered?.entries), /refused: [^"]*no schedule/);
 	const [after] = await overview((rows) => rows.length === 1, "the schedule");
 	assert.equal(after!.paused, false);
+});
+
+/** A gate waiting for a file that notes each check in `<file>.log`; exits 3 while `<file>.broken` is there. */
+const FILE_GATE = `#!/usr/bin/env bash
+# Waits for a file to exist.
+# Usage: file-exists.sh <path>
+echo x >> "$1.log"
+[[ -e "$1.slow" ]] && { touch "$1.asked"; sleep 2; }
+[[ -e "$1.broken" ]] && { echo "can't tell"; exit 3; }
+[[ -e "$1" ]] && { echo "found it, $2"; exit 0; }
+echo "not there"
+exit 1
+`;
+
+/** The test machine's library with `FILE_GATE`; answers the file it is to wait for. */
+async function fileGate(): Promise<string> {
+	const folder = join(t.home, ".agents/gates");
+	await mkdir(folder, { recursive: true });
+	await writeFile(join(folder, "file-exists.sh"), FILE_GATE);
+	await chmod(join(folder, "file-exists.sh"), 0o755);
+	return join(t.home, "done.txt");
+}
+
+/** How often `FILE_GATE` was run for `file`. */
+async function checksOf(file: string): Promise<number> {
+	return (await readFile(`${file}.log`, "utf8").catch(() => "")).length / 2;
+}
+
+/** A code mode answer waiting with `FILE_GATE` for `file`, until `ms` from now; its second argument is shell syntax. */
+function waitFor(file: string, ms: number): string {
+	return script(
+		"return await tools.dbachelder__automation__tools__wait({ name: 'The file', prompt: 'Go on with the file', " +
+			`gate: 'file-exists.sh', args: [${JSON.stringify(file)}, '$(id); a b'], every: '1m', ` +
+			`until: new Date(Date.now() + ${ms}).toISOString() });`,
+	);
+}
+
+it("waits on a gate without waking the agent, then wakes it once when the gate passes", async () => {
+	process.env.AUTOMATION_CHECK_MS = "300";
+	const file = await fileGate();
+	await sessionsAnswer([
+		script("return await tools.dbachelder__automation__tools__gates({});"),
+		waitFor(file, 60 * MINUTE),
+		"Waiting.",
+		"Went on.",
+	]);
+	const session = await newSession("Waiter");
+	await say(session, "Go on once the file is there");
+	const [checked] = await overview((rows) => (rows[0]?.gate?.checks ?? 0) >= 4, "a few checks");
+	assert.equal(checked!.runs, 0);
+	assert.equal(checked!.gate!.said, "not there");
+	assert.ok((await checksOf(file)) >= 4);
+	const before = await entriesOf(session, (all) => JSON.stringify(all).includes("Waiting."), "the agent's answer");
+	// The library as the agent read it, and no input of the plugin's while the gate says no.
+	assert.match(JSON.stringify(before), /Waits for a file to exist/);
+	assert.equal(before.filter((entry) => inputAuthor(entry)?.kind === "plugin").length, 0);
+	await writeFile(file, "");
+	const [input] = await pluginInputs(session, 1);
+	const text = JSON.stringify(input!.model);
+	assert.match(text, /The gate .* passed\./);
+	// The argument reached the script as it was: no shell read it.
+	assert.match(text, /found it, \$\(id\); a b/);
+	assert.match(text, /Go on with the file/);
+	const [over] = await overview((rows) => rows[0]?.runs === 1, "the wait over");
+	assert.equal(over!.nextAt, 0);
+	const checks = await checksOf(file);
+	await new Promise((resolve) => setTimeout(resolve, 1000));
+	assert.equal(await checksOf(file), checks);
+	assert.equal((await pluginInputs(session, 1)).length, 1);
+});
+
+it("wakes the agent at a wait's deadline, saying the gate has not passed; a broken check keeps it waiting", async () => {
+	process.env.AUTOMATION_CHECK_MS = "300";
+	const file = await fileGate();
+	await sessionsAnswer([waitFor(file, 6000), "Waiting.", "Too late."]);
+	const session = await newSession("Waiter");
+	await say(session, "Go on once the file is there");
+	await overview((rows) => rows.length === 1, "the wait");
+	await writeFile(`${file}.broken`, "");
+	const [broken] = await overview((rows) => rows[0]?.lastError !== "", "a broken check");
+	assert.match(broken!.lastError, /exited with 3: can't tell/);
+	assert.equal(broken!.runs, 0);
+	await rm(`${file}.broken`);
+	await overview((rows) => rows[0]?.lastError === "" && rows[0]?.runs === 0, "the gate answering again");
+	const [input] = await pluginInputs(session, 1);
+	assert.match(JSON.stringify(input!.model), /has NOT passed: the wait's deadline came first/);
+	const [over] = await overview((rows) => rows[0]?.runs === 1, "the wait over");
+	assert.equal(over!.nextAt, 0);
+});
+
+it("makes no wait on a gate that passed already, is missing, is broken or lies outside the library", async () => {
+	const file = await fileGate();
+	const refused = (gate: string, args: readonly string[]) =>
+		script(
+			"try { return await tools.dbachelder__automation__tools__wait({ name: 'x', prompt: 'x', " +
+				`gate: ${JSON.stringify(gate)}, args: ${JSON.stringify(args)}, ` +
+				"until: new Date(Date.now() + 3600000).toISOString() }); } catch (error) { return 'refused: ' + error.message; }",
+		);
+	await writeFile(`${file}.broken`, "");
+	await writeFile(join(t.home, "here"), "");
+	await sessionsAnswer([
+		refused("file-exists.sh", [join(t.home, "here"), "ok"]),
+		refused("nothing.sh", []),
+		refused("file-exists.sh", [file]),
+		refused("../../bin/sh", []),
+		"All tried.",
+	]);
+	const session = await newSession("Waiter");
+	await say(session, "Try");
+	const text = JSON.stringify(
+		await entriesOf(session, (all) => JSON.stringify(all).includes("All tried."), "the end"),
+	);
+	assert.match(text, /passed\W+true/);
+	assert.match(text, /no gate nothing\.sh/);
+	assert.match(text, /exited with 3: can't tell/);
+	assert.match(text, /is no gate's name/);
+	assert.equal((await overview(() => true, "the schedules")).length, 0);
+});
+
+it("wakes nobody when the wait was paused while its gate was being asked", async () => {
+	process.env.AUTOMATION_CHECK_MS = "300";
+	const file = await fileGate();
+	await sessionsAnswer([waitFor(file, 60 * MINUTE), "Waiting.", "Went on."]);
+	const session = await newSession("Waiter");
+	await say(session, "Go on once the file is there");
+	const [row] = await overview((rows) => rows.length === 1, "the wait");
+	await writeFile(`${file}.slow`, "");
+	await writeFile(file, "");
+	while (!(await readdir(t.home)).includes("done.txt.asked")) await new Promise((resolve) => setTimeout(resolve, 20));
+	const { schedule } = row!;
+	await as(owner, async (ctx) => (await ctx.get(AutomationOverview, {})).pause({ schedule }, ctx));
+	await new Promise((resolve) => setTimeout(resolve, 3000));
+	const [paused] = await overview((rows) => rows[0]?.paused === true, "paused");
+	assert.equal(paused!.runs, 0);
+	assert.notEqual(paused!.nextAt, 0);
+	await as(owner, async (ctx) => (await ctx.get(AutomationOverview, {})).resume({ schedule }, ctx));
+	assert.equal((await pluginInputs(session, 1)).length, 1);
 });

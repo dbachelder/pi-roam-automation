@@ -16,7 +16,8 @@ import { serveStore } from "./store.ts";
 const AutomationSwitches = automationPlugin.thingValue(
 	AutomationToolsKind,
 	"switches",
-	switchesValue(AUTOMATION_SWITCHES),
+	// Version 2 has the switches of wait and gates: those switched off before stay off.
+	{ ...switchesValue(AUTOMATION_SWITCHES), version: 2, migrate: (old) => old as string[] },
 );
 
 export default defineFacet((host) => {

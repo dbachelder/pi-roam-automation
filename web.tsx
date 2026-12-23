@@ -26,6 +26,8 @@ export default defineFacet((_host, self) => {
 			resume: { label: messages.message("toolResume") },
 			run: { label: messages.message("toolRun") },
 			remove: { label: messages.message("toolRemove") },
+			wait: { label: messages.message("toolWait") },
+			gates: { label: messages.message("toolGates") },
 		},
 	});
 	self.contribute(CodingRailSections, [AUTOMATIONS_SECTION]);

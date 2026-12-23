@@ -1,6 +1,6 @@
 // The coding rail's Automations section, for the Pi's owners: every schedule (`AutomationOverview`), the next to run
 // first and one-offs that are done last (muted), each a link to the session it wakes with when it runs next ("in 3h",
-// "once, in 2h", "done"), and a button opening its sheet (`ScheduleSheet`).
+// "once, in 2h", "waiting" on a gate, "done"), and a button opening its sheet (`ScheduleSheet`).
 // Nothing at all, its label neither, while there is no schedule or the reader is no owner (the overview refuses them):
 // so it draws its own label, as Pinned does, rather than the registry's title, which is drawn whatever a section draws.
 // The hold is the rail's for the app's life: the rail stays mounted, also in a phone's closed drawer.
@@ -113,11 +113,12 @@ const ScheduleItem = memo(function ScheduleItem({
 	);
 });
 
-/** When schedule `row` runs as of `now`: "done", "paused", "in 3h", or for a one-off "once, in 3h". */
+/** When schedule `row` runs as of `now`: "done", "paused", "waiting" (on a gate), "in 3h", or for a one-off "once, in 3h". */
 function When({ row, now }: { readonly row: ScheduleRow; readonly now: number }) {
 	const { t } = useMessages(messages);
 	if (isDone(row.nextAt)) return t("done");
 	if (row.paused) return t("paused");
+	if (row.gate !== undefined) return t("waiting");
 	const until = untilText(row.nextAt - now, t);
 	return isOnce(row) ? t("once", until) : until;
 }

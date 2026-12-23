@@ -1,3 +1,12 @@
+## [0.3.0]
+
+### Added
+
+- Gates: `wait` wakes a session once a script says so (a PR is merged, a service is healthy again). The server runs the
+  script every few minutes without a model; the agent is woken when it passes, at the wait's deadline, or once the script
+  has been failing for an hour, and is told which. Scripts are shared in `~/.agents/gates`; `gates` lists them, so agents
+  use what is there and add what is missing. The rail and the sheet show a wait, its last check and what it said.
+
 ## [0.2.0]
 
 ### Changed

@@ -17,6 +17,7 @@ import {
 import { messages } from "./messages.ts";
 import type { ScheduleId, ScheduleRow } from "./own.ts";
 import { everyText, isDone, isOnce } from "./slots.ts";
+import { gateText } from "./waits.ts";
 
 /** The overview's calls on one schedule (`AutomationOverview`'s methods, as the page's reference gives them). */
 type Call = (args: { readonly schedule: ScheduleId }, ctx: Context) => Promise<null>;
@@ -52,7 +53,34 @@ export function ScheduleSheet({
 				<KeyValue.Grid>
 					<KeyValue.Key>{t("task")}</KeyValue.Key>
 					<KeyValue.Value style={{ whiteSpace: "pre-wrap" }}>{row.prompt}</KeyValue.Value>
-					{isOnce(row) ? (
+					{row.gate !== undefined ? (
+						<>
+							<KeyValue.Key>{t("waitsFor")}</KeyValue.Key>
+							<KeyValue.Value data-automation-gate="" style={{ overflowWrap: "anywhere" }}>
+								<code>{gateText(row.gate)}</code>
+							</KeyValue.Value>
+							<KeyValue.Key>{t("checked")}</KeyValue.Key>
+							<KeyValue.Value>
+								{t("checkedEvery", everyText(row.gate.every), row.gate.checks, timeText(row.gate.checkedAt))}
+							</KeyValue.Value>
+							{row.gate.said === "" ? null : (
+								<>
+									<KeyValue.Key>{t("lastOutput")}</KeyValue.Key>
+									<KeyValue.Value style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>
+										{row.gate.said}
+									</KeyValue.Value>
+								</>
+							)}
+							<KeyValue.Key>{done ? t("ended") : t("until")}</KeyValue.Key>
+							<KeyValue.Value>
+								{done
+									? timeText(row.lastAt)
+									: row.paused
+										? `${timeText(row.gate.until)} (${t("paused")})`
+										: timeText(row.gate.until)}
+							</KeyValue.Value>
+						</>
+					) : isOnce(row) ? (
 						<>
 							<KeyValue.Key>{t("when")}</KeyValue.Key>
 							<KeyValue.Value data-automation-once="">

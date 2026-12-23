@@ -17,6 +17,8 @@ import {
 	str,
 	union,
 } from "@earendil-works/pi-roam/v1";
+import { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { LocationInput } from "@earendil-works/pi-roam/v1/harness";
 import { automationPlugin } from "./plugin.ts";
 
 /** A schedule's id (a UUIDv7 the store mints). */
@@ -37,14 +39,46 @@ export const CRON_MAX = 200;
 /** The longest name of a time zone. */
 export const ZONE_MAX = 64;
 
-/** The most schedules one session has. */
+/** The longest name of a gate, the longest argument and the most of them. */
+export const GATE_MAX = 100;
+export const ARG_MAX = 4000;
+export const ARGS_MAX = 30;
+
+/** The most schedules one session has, its waits among them. */
 export const SCHEDULES_MAX = 20;
+
+/**
+ * What a wait waits on: a gate of the library (`gates.ts`) and its arguments, the machine and folder it runs in, the
+ * minutes between checks, its deadline, how often and when it was checked last, that check's output, and
+ * since when it has been broken (0: it isn't).
+ */
+export const Gate = obj({
+	script: str(),
+	args: arr(str()),
+	machine: MachineId,
+	folder: str(),
+	every: int(),
+	until: int(),
+	checks: int(),
+	checkedAt: int(),
+	said: str(),
+	brokenSince: int(),
+});
+
+/** What a wait waits on (see `Gate`). */
+export type Gate = Static<typeof Gate>;
+
+/** A gate of the library: its file's name and its leading comment. */
+export const GateScript = obj({ script: str(), about: str() });
+
+/** A gate of the library (see `GateScript`). */
+export type GateScript = Static<typeof GateScript>;
 
 /**
  * A schedule as the store keeps it: the session it wakes, its name and task (`prompt`), its interval in minutes
  * (`ONCE`, 0: a one-off, or a cron schedule), its cron expression and time zone (`""`: none), whether it is paused, its next run's time (`NO_RUN`, 0: none, a one-off that ran and is
  * done), its last run's (0: never), how many runs it made, why its last run failed (`""`: it didn't) and when it was
- * made.
+ * made. A wait is a one-off with a `gate`: its next run is the gate's next check.
  */
 export const ScheduleRow = obj({
 	schedule: ScheduleId,
@@ -60,6 +94,7 @@ export const ScheduleRow = obj({
 	runs: int(),
 	lastError: str(),
 	madeAt: EpochMs,
+	gate: opt(Gate),
 });
 
 /** A schedule as the store keeps it (see `ScheduleRow`). */
@@ -69,7 +104,8 @@ export type ScheduleRow = Static<typeof ScheduleRow>;
  * A schedule as the agents see it: when it runs in words (`when`: "every 13h", "cron 0 9 * * 1-5 (<zone>)", "once at
  * <time>", "ran once at <time>"),
  * its times as ISO date-times (`next` null: none, a one-off that is done; `last` null: never run), its interval as they
- * write it ("13h"; null: none), its cron expression and time zone (null: none), whether it is a one-off that ran (`done`), its last failure (null: none).
+ * write it ("13h"; null: none), its cron expression and time zone (null: none), whether it is a one-off that ran (`done`), its last failure (null: none), and
+ * the gate a wait waits on (null: none; `next` is then its next check).
  */
 export const AgentSchedule = obj({
 	schedule: ScheduleId,
@@ -85,6 +121,18 @@ export const AgentSchedule = obj({
 	last: union([str(), nul()]),
 	runs: int(),
 	lastError: union([str(), nul()]),
+	gate: union([
+		obj({
+			script: str(),
+			args: arr(str()),
+			every: str(),
+			until: str(),
+			checks: int(),
+			lastCheck: str(),
+			lastOutput: str(),
+		}),
+		nul(),
+	]),
 });
 
 /** A schedule as the agents see it (see `AgentSchedule`). */
@@ -108,6 +156,12 @@ const ZoneText = str({ min: 1, max: ZONE_MAX });
 /** An ISO date-time as the agents write it (checked by the server). */
 const TimeText = str({ min: 1, max: 40 });
 
+/** What `wait` answers: a gate that passed already makes no wait (`schedule` null). */
+export const WaitAnswer = obj({ passed: bool(), output: str(), schedule: union([AgentSchedule, nul()]) });
+
+/** What `gates` answers: the library's folder and its gates. */
+export const GatesAnswer = obj({ folder: str(), gates: arr(GateScript) });
+
 /** One schedule of the calling session, by id. */
 const OneSchedule = obj({ schedule: ScheduleId });
 
@@ -116,9 +170,11 @@ const OneSchedule = obj({ schedule: ScheduleId });
  * `schedule` makes one (with `every` its first run at `first`, else one interval from now; with `cron` at its first
  * slot, no sooner than `first`; with neither, a one-off at `first`), `list` answers them, `change` sets what it is given, `pause`, `resume` and `run` (now, once, its next run
  * kept) act on one, `remove` deletes one. Another session's schedule is refused as unknown.
+ * `wait` checks a gate and, unless it passed, makes a wait on it; `gates` lists the library. Both on the machine at
+ * `location`, where the calling conversation works, which its agents must hold Work on.
  */
 export const AutomationAgents = automationPlugin.remote("agents", {
-	version: 2,
+	version: 3,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ session: SessionId }),
@@ -152,6 +208,19 @@ export const AutomationAgents = automationPlugin.remote("agents", {
 		resume: method(OneSchedule, AgentSchedule),
 		run: method(OneSchedule, AgentSchedule),
 		remove: method(OneSchedule, nul()),
+		wait: method(
+			obj({
+				name: Name,
+				prompt: Prompt,
+				gate: str({ min: 1, max: GATE_MAX }),
+				args: arr(str({ max: ARG_MAX }), { max: ARGS_MAX }),
+				every: opt(EveryText),
+				until: TimeText,
+				location: LocationInput,
+			}),
+			WaitAnswer,
+		),
+		gates: method(obj({ location: LocationInput }), GatesAnswer),
 	},
 });
 
@@ -169,7 +238,7 @@ export type Overview = Static<typeof Overview>;
  * once) and `remove` one by id.
  */
 export const AutomationOverview = automationPlugin.remote("overview", {
-	version: 1,
+	version: 2,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),

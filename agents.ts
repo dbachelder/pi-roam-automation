@@ -16,10 +16,13 @@ import {
 	invalid,
 	type PiRoamPrincipal,
 } from "@earendil-works/pi-roam/v1";
+import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
 import { cronFirst, parseCron, serverZone } from "./cron.ts";
+import { checkGate, GATES_FOLDER, isGateName, listGates } from "./gates.ts";
 import { AutomationStore } from "./own.server.ts";
 import { type AgentSchedule, AutomationAgents, type ScheduleRow } from "./own.ts";
 import { everyText, isDone, ONCE, ONCE_LEAD_MS, parseEvery, parseTime, type Timing, whenText } from "./slots.ts";
+import { CHECK_DEFAULT, CHECK_MAX, CHECK_MIN, gateText, nextCheck } from "./waits.ts";
 
 const NOT_WORKER: Admission<never> = deny("automation: a session's agents only");
 
@@ -38,6 +41,7 @@ export function serveAgents(host: FacetHost<PiRoamPrincipal>): void {
 		AutomationAgents,
 		(_params, _principal, { session }, self) => {
 			const store = self.get(AutomationStore, {});
+			const machines = self.registry(MachineConnections);
 			const scope = { kind: "session", session } as const;
 			return {
 				schedule: async ({ name, prompt, every, cron, zone, first }, ctx) => {
@@ -80,6 +84,37 @@ export function serveAgents(host: FacetHost<PiRoamPrincipal>): void {
 				resume: async ({ schedule }, ctx) => agentSchedule(await store.resume({ schedule, scope }, ctx)),
 				run: async ({ schedule }, ctx) => agentSchedule(await store.run({ schedule, scope }, ctx)),
 				remove: async ({ schedule }, ctx) => store.remove({ schedule, scope }, ctx),
+				wait: async ({ name, prompt, gate: script, args, every, until, location }, ctx) => {
+					if (!isGateName(script))
+						throw invalid("args", `automation: "${script}" is no gate's name: gates lists them`);
+					const now = epochNow();
+					const deadline = timeOf(until, now);
+					if (deadline <= now) throw invalid("args", "automation: `until` is over already: give a later time");
+					const called = {
+						script,
+						args,
+						...location,
+						every: every === undefined ? CHECK_DEFAULT : minutesOf(every, CHECK_MIN, CHECK_MAX),
+						until: deadline,
+					};
+					// Checked now: a wrong name or argument shows here, not at three in the morning.
+					const check = await checkGate(called, { keep: machines.value, session }, ctx);
+					if (check.kind === "passed") return { passed: true, output: check.said, schedule: null };
+					if (check.kind !== "waiting")
+						throw invalid("args", `automation: the gate ${gateText(called)} doesn't work: ${check.said}`);
+					const at = epochNow();
+					const gate = { ...called, checks: 1, checkedAt: at, said: check.said, brokenSince: 0 };
+					const row = await store.make(
+						{ session, name, prompt, timing: ONE_OFF, first: epochOf(nextCheck(gate, at)), soonest: at, gate },
+						ctx,
+					);
+					return { passed: false, output: check.said, schedule: agentSchedule(row) };
+				},
+				gates: async ({ location }, ctx) => {
+					const gates = await listGates(location.machine, { keep: machines.value, session }, ctx);
+					if (typeof gates === "string") throw invalid("args", `automation: can't list the gates: ${gates}`);
+					return { folder: `~/${GATES_FOLDER}`, gates: [...gates] };
+				},
 			};
 		},
 		{
@@ -121,8 +156,8 @@ function timingOf(
 }
 
 /** Interval `text` in minutes, or the refusal saying how to write one. */
-function minutesOf(text: string): number {
-	const every = parseEvery(text);
+function minutesOf(text: string, least?: number, most?: number): number {
+	const every = parseEvery(text, least, most);
 	if (every.kind === "refused") throw invalid("args", `automation: ${every.why}`);
 	return every.minutes;
 }
@@ -134,13 +169,20 @@ function timeOf(text: string, now: number): EpochMs {
 	return epochOf(time.at);
 }
 
+function isoOf(at: number): string {
+	return new Date(at).toISOString();
+}
+
 /** Schedule `row` as the agents see it (see `AgentSchedule`). */
 function agentSchedule(row: ScheduleRow): AgentSchedule {
 	return {
 		schedule: row.schedule,
 		name: row.name,
 		prompt: row.prompt,
-		when: whenText(row),
+		when:
+			row.gate !== undefined && !isDone(row.nextAt)
+				? `when ${gateText(row.gate)} passes, or at ${isoOf(row.gate.until)}`
+				: whenText(row),
 		every: row.every === ONCE ? null : everyText(row.every),
 		cron: row.cron === "" ? null : row.cron,
 		zone: row.zone === "" ? null : row.zone,
@@ -150,5 +192,17 @@ function agentSchedule(row: ScheduleRow): AgentSchedule {
 		last: row.lastAt === 0 ? null : new Date(row.lastAt).toISOString(),
 		runs: row.runs,
 		lastError: row.lastError === "" ? null : row.lastError,
+		gate:
+			row.gate === undefined
+				? null
+				: {
+						script: row.gate.script,
+						args: row.gate.args,
+						every: everyText(row.gate.every),
+						until: isoOf(row.gate.until),
+						checks: row.gate.checks,
+						lastCheck: isoOf(row.gate.checkedAt),
+						lastOutput: row.gate.said,
+					},
 	};
 }

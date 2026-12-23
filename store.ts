@@ -16,11 +16,14 @@ import {
 	epochNow,
 	epochOf,
 	eq,
+	evolveTable,
 	type FacetHost,
 	gt,
 	int,
 	invalid,
+	json,
 	lte,
+	opt,
 	type PiRoamPrincipal,
 	query,
 	SessionId,
@@ -29,18 +32,20 @@ import {
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
 import { cronFirst, nextAfter } from "./cron.ts";
 import { AutomationStore, type Scope } from "./own.server.ts";
-import { OVERVIEW_MAX, SCHEDULES_MAX, type ScheduleId, type ScheduleRow } from "./own.ts";
+import { Gate, OVERVIEW_MAX, SCHEDULES_MAX, type ScheduleId, type ScheduleRow } from "./own.ts";
 import { automationPlugin } from "./plugin.ts";
 import { type RunKind, type RunOutcome, runSchedule } from "./runs.ts";
 import { isDone, isOnce, NO_RUN, onceTime } from "./slots.ts";
+import { nextCheck } from "./waits.ts";
 
 /** A schedule's id as a column: a column takes no bounds (the schema's are the arguments'). */
 const ScheduleColumn = str<ScheduleId>();
 
 /** One row per schedule (see `ScheduleRow`). */
-const Schedules = automationPlugin.table("schedules", {
+const SchedulesV1 = automationPlugin.table("schedules", {
 	version: 1,
 	columns: {
 		schedule: ScheduleColumn,
@@ -61,6 +66,9 @@ const Schedules = automationPlugin.table("schedules", {
 	indexes: { by_due: ["paused", "nextAt"], by_next: ["nextAt"], by_session: ["session", "madeAt"] },
 });
 
+/** Version 2: what a wait waits on. */
+const Schedules = evolveTable(SchedulesV1, (t) => t.add("gate", opt(json(Gate, { version: 1 }))));
+
 /** How many of the earliest due schedules the timer looks at: one more than may be running at once is never needed. */
 const DUE_WINDOW = 50;
 
@@ -75,6 +83,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(AutomationStore, (_params, self) => {
 		const schedules = self.table(Schedules);
 		const runtime = self.registry(ServerRuntime);
+		const machines = self.registry(MachineConnections);
 		// Index `by_session`: the session fixed, then `madeAt`.
 		const ofSession = (session: SessionId) =>
 			query(Schedules)
@@ -140,7 +149,9 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const start = (row: ScheduleRow, kind: RunKind, ctx: Ctx<PiRoamPrincipal>) => {
 			if (running.has(row.schedule)) return;
 			running.add(row.schedule);
-			void runSchedule(row, kind, { runtime: runtime.value, ran }, ctx).finally(() => {
+			const now = (schedule: ScheduleId, ctx: Ctx<PiRoamPrincipal>) =>
+				self.tx((tx) => tx.get(schedules, { schedule }), ctx);
+			void runSchedule(row, kind, { runtime: runtime.value, keep: machines.value, now, ran }, ctx).finally(() => {
 				running.delete(row.schedule);
 				// An attempt that ended (a reload) closed its timer: its successor arms its own.
 				if (ctx.abortSignal?.aborted !== true) arm(due.value);
@@ -151,7 +162,8 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		 * Writes how run `kind` of `schedule` went (`error`: `""` for sent), at `at`: its count and times, and for a slot's
 		 * run the next slot after `at` (a one-off: none, it is done), unless the schedule's next run changed meanwhile (a
 		 * change, a resume). `gone`: the session is no more, the schedule goes with it; `skipped`: nothing was sent, only
-		 * the next slot is written.
+		 * the next slot is written. `gate`: the check a wait's slot made; unless that ended the wait, the next slot is its
+		 * next check and nothing counts as a run.
 		 */
 		const ran = (schedule: ScheduleId, kind: RunKind, outcome: RunOutcome, ctx: Ctx<PiRoamPrincipal>) =>
 			self.tx(async (tx) => {
@@ -163,11 +175,25 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				}
 				const at = epochNow();
 				const moved = kind.kind === "slot" && row.nextAt === kind.due;
+				if (outcome.gate !== undefined && !outcome.gate.over) {
+					const { value } = outcome.gate;
+					tx.update(
+						schedules,
+						{ schedule },
+						{
+							gate: value,
+							lastError: outcome.error,
+							...(moved ? { nextAt: epochOf(nextCheck(value, at)) } : {}),
+						},
+					);
+					return;
+				}
 				tx.update(
 					schedules,
 					{ schedule },
 					{
 						...(outcome.skipped ? {} : { lastAt: at, runs: row.runs + 1, lastError: outcome.error }),
+						...(outcome.gate === undefined ? {} : { gate: outcome.gate.value }),
 						...(moved ? { nextAt: epochOf(nextAfter(row, kind.due, at)) } : {}),
 					},
 				);
@@ -200,9 +226,9 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 
 		return {
 			all: self.derive([all], ([rows]) => ({ rows: rows.slice(0, OVERVIEW_MAX), more: rows.length > OVERVIEW_MAX })),
-			make: ({ session, name, prompt, timing, first, soonest }, ctx) =>
+			make: ({ session, name, prompt, timing, first, soonest, gate }, ctx) =>
 				self.tx(async (tx) => {
-					if (isOnce(timing)) soonEnough(first, soonest);
+					if (isOnce(timing) && gate === undefined) soonEnough(first, soonest);
 					const own = await tx.page(schedules, ofSession(session), SCHEDULES_MAX);
 					if (own.items.length >= SCHEDULES_MAX)
 						throw invalid(
@@ -221,6 +247,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						runs: 0,
 						lastError: "",
 						madeAt: epochNow(),
+						...(gate === undefined ? {} : { gate }),
 					};
 					tx.put(schedules, row);
 					return row;
@@ -232,6 +259,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					schedule,
 					scope,
 					(row, now) => {
+						if (row.gate !== undefined && (timing !== undefined || next !== undefined)) throw WAIT_FIXED;
 						const { every, cron, zone } = timing ?? row;
 						// A one-off staying one gets its run moved (done or not: it runs again then), no sooner than `soonest`.
 						if (next !== undefined && isOnce({ every, cron })) soonEnough(next, soonest);
@@ -292,6 +320,12 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 	});
 }
 
+/** The refusal to set when a wait runs. */
+const WAIT_FIXED = invalid(
+	"args",
+	"automation: a wait's name and prompt can change, not when it runs or what it waits on: remove it and wait again",
+);
+
 /** The refusal of a schedule the caller has no such schedule as. */
 function noSchedule(schedule: ScheduleId) {
 	return invalid("args", `automation: no schedule ${schedule} here (list shows this session's schedules)`);
@@ -308,7 +342,7 @@ function done(schedule: ScheduleId, verb: "pause" | "resume") {
 	return invalid(
 		"args",
 		`automation: can't ${verb} schedule ${schedule}: it is a one-off that ran and is done. To run it again, change ` +
-			"its next run (`next`) or make it repeat (`every`, `cron`); run runs it once now.",
+			"its next run (`next`) or make it repeat (`every`, `cron`), or wait again if it was a wait; run runs it once now.",
 	);
 }
 

@@ -15,7 +15,7 @@ import {
 	str,
 	union,
 } from "@earendil-works/pi-roam/v1";
-import { Overview, ScheduleId, ScheduleRow } from "./own.ts";
+import { Gate, Overview, ScheduleId, ScheduleRow } from "./own.ts";
 import { automationPlugin } from "./plugin.ts";
 
 /**
@@ -41,11 +41,12 @@ const InScope = obj({ schedule: ScheduleId, scope: Scope });
  * expression's next slot; a new next run of a cron schedule: its first slot from then on; of a one-off that is done:
  * it runs again then); `pause` and `resume` (its next run the first slot after now)
  * act on one, refusing a one-off that is done; `run` (now, once, its next run kept: a done one-off stays done) and
- * `remove` act on one. A one-off's run set by `make` or `change` is at `soonest` or later. It checks no caller: `AutomationAgents`
+ * `remove` act on one. A one-off's run set by `make` or `change` is at `soonest` or later. A schedule made with `gate` is a wait:
+ * its runs are checks until one ends it (`waits.ts`), and `change` sets only its name and task. It checks no caller: `AutomationAgents`
  * scopes the agents' calls to their session, `AutomationOverview` admits owners.
  */
 export const AutomationStore = automationPlugin.local("store", {
-	version: 2,
+	version: 3,
 	params: {},
 	members: {
 		all: Overview,
@@ -57,6 +58,7 @@ export const AutomationStore = automationPlugin.local("store", {
 				timing: TimingValue,
 				first: EpochMs,
 				soonest: EpochMs,
+				gate: opt(Gate),
 			}),
 			ScheduleRow,
 		),

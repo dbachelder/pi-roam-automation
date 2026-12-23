@@ -1,9 +1,9 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "dbachelder.automation",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"title": "Automation",
 	"description": "Schedules that wake a session's agent on a timer: the agent sets them up, each run's input is the schedule's task, its answer the report.",
 	"icon": "calendar_month",
-	"requires": ["pi.harness", "pi.sessions", "pi.coding"]
+	"requires": ["pi.environments", "pi.harness", "pi.sessions", "pi.coding"]
 }

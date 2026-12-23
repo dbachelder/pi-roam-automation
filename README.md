@@ -1,14 +1,14 @@
 # Automation
 
 A fork of [badlogic/pi-roam-automation](https://github.com/badlogic/pi-roam-automation) by Mario Zechner that adds cron
-schedules.
+schedules and [gates](#gates): "go on once the PR is merged", checked by a script, without a model.
 
 Schedules that wake a session's agent on a timer, or once at a time. You ask the agent ("check my tweets every 13
 hours and tell me what's new", "remind me to call the dentist in 2 hours"); it makes a schedule in its session with its
 schedule tools; at each run the plugin sends the schedule's task to the session's main conversation, and the agent's
 final answer is the run's report. The Pi's owners see every schedule in the coding app's rail, under **Automations**.
 
-<img src="docs/1-rail.png" width="384" alt="The coding rail's Automations section: five schedules, when each runs next, one paused, a one-off due in 2 hours and one done">
+<img src="docs/1-rail.png" width="384" alt="The coding rail's Automations section: five schedules and a wait, when each runs next, one paused, a one-off due in 2 hours and one done">
 
 ## Install
 
@@ -26,7 +26,7 @@ none of its own. Don't run it beside the original: an agent would get both sets 
 
 - **Tools** (`dbachelder__automation__tools__<verb>`, behind code mode, the main conversation's only): `schedule({ name,
   prompt, every?, cron?, zone?, first? })`, `list()`, `change({ schedule, name?, prompt?, every?, cron?, zone?, next? })`, `pause`, `resume`,
-  `run` (once now, its next run kept) and `remove` (`{ schedule }`). They act on the calling session's schedules alone;
+  `run` (once now, its next run kept) and `remove` (`{ schedule }`), and `wait` and `gates` ([Gates](#gates)). They act on the calling session's schedules alone;
   another session's is refused as unknown. `every` is a whole number and `m`, `h` or `d` (`"90m"`, `"13h"`, `"1d"`),
   15 minutes to 365 days; `first` and `next` are ISO date-times with a zone. At most 20 schedules a session. Each
   answer says when a schedule runs: `"every 13h"`, `"cron 0 9 * * 1-5 (America/Los_Angeles)"`, `"once at <time>"` or `"ran once at <time>"`.
@@ -88,6 +88,52 @@ Five fields: minute, hour, day of month, month, day of week (0 and 7 are Sunday)
 - Not taken: seconds, years, `@reboot`, Jenkins' `H`, ranges that wrap (`22-2`: write `22,23,0-2`).
 
 <img src="docs/5-sheet-cron.png" alt="A cron schedule's sheet: its task, expression, time zone and next run">
+
+## Gates
+
+"Go on once PR 412 is merged", "tell me when the service is healthy again": the agent calls `wait({ name, prompt, gate,
+args?, every?, until })` and ends its turn. The server runs the gate every `every` (1 minute to 1 day, 5 minutes when left
+out), and no model runs until the wait is over:
+
+- **It passes:** the agent gets `prompt`, with what the gate printed.
+- **`until` comes first:** the agent is woken and told that the gate has not passed.
+- **It has been failing for an hour on end:** the agent is woken to repair it. A machine that can't be reached (a laptop
+  asleep) doesn't count.
+
+A wait ends once. It is a schedule like the others: listed, paused, resumed and removed the same way, one of the 20 a
+session may have. Run now sends its prompt without asking the gate and leaves the wait as it is.
+
+<img src="docs/6-sheet-gate.png" alt="A wait's sheet: the gate and its arguments, how often it was checked, its last answer and the deadline">
+
+### Writing one
+
+A gate is an executable file in `~/.agents/gates` on the machine the session works on, shared by every session there.
+`gates` lists them with their leading comments, so agents find what exists before they write another:
+
+```sh
+#!/usr/bin/env bash
+# Waits for a pull request to be merged; a closed one counts as an error, as it never will be.
+# Usage: gh-pr-merged.sh <owner/repo> <number>
+#   gh-pr-merged.sh dbachelder/pi-roam-automation 1
+# Exit 0 = merged, 1 = still open, 2 = usage error, 3 = gh failed or the PR was closed.
+set -uo pipefail
+[[ $# -eq 2 ]] || { sed -n '2,5p' "$0" >&2; exit 2; }
+state=$(gh pr view "$2" --repo "$1" --json state --jq .state) || exit 3
+echo "$1#$2 is $state"
+case $state in MERGED) exit 0 ;; OPEN) exit 1 ;; *) exit 3 ;; esac
+```
+
+- **Exit codes:** 0 passed, 1 not yet, anything else: it couldn't tell. `wait` runs the gate once at the start: one that
+  can't tell is refused with its output, and one that passed already makes no wait.
+- It gets 2 minutes, works in the session's folder, and the last 2000 characters it prints are kept.
+- It should only read, and never call a model: it runs unattended, again and again.
+
+### What may run
+
+Only a file of that folder, by its name, with its arguments passed as they are (no shell). Each check asks again whether
+the session's agents hold Work on the machine, as their own tools need. A gate runs as the account Pi uses there, so an
+agent that can write executable files there can have them run; to keep a place's agents from that, switch `wait` off in
+its Settings under Agent tools. What a gate printed reaches the agent marked as data, not instructions.
 
 ## With Discord
 

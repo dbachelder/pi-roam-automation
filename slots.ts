@@ -38,8 +38,8 @@ export type Every =
 	| { readonly kind: "every"; readonly minutes: number }
 	| { readonly kind: "refused"; readonly why: string };
 
-/** Interval `text` ("90m", "13h", "1d", whole numbers of one unit) in minutes, within `EVERY_MIN` and `EVERY_MAX`. */
-export function parseEvery(text: string): Every {
+/** Interval `text` ("90m", "13h", "1d", whole numbers of one unit) in minutes, from `least` to `most`. */
+export function parseEvery(text: string, least = EVERY_MIN, most = EVERY_MAX): Every {
 	const match = /^\s*(\d+)\s*([mhd])\s*$/i.exec(text);
 	if (match === null)
 		return {
@@ -47,8 +47,8 @@ export function parseEvery(text: string): Every {
 			why: `"${text}" is no interval: write a whole number and m, h or d ("90m", "13h", "1d")`,
 		};
 	const minutes = Number(match[1]) * UNITS[match[2]!.toLowerCase()]!;
-	if (minutes < EVERY_MIN) return { kind: "refused", why: `the shortest interval is ${EVERY_MIN}m` };
-	if (minutes > EVERY_MAX) return { kind: "refused", why: "the longest interval is 365d" };
+	if (minutes < least) return { kind: "refused", why: `the shortest interval is ${everyText(least)}` };
+	if (minutes > most) return { kind: "refused", why: `the longest interval is ${everyText(most)}` };
 	return { kind: "every", minutes };
 }
 

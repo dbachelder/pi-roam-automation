@@ -1,10 +1,11 @@
-// The README's screenshots, from a real Pi Roam server with this plugin and a faux model: three sessions' agents make
-// five schedules (one runs at once and is answered, one is paused, a one-off reminder in two hours, a one-off follow-up
-// that ran and is done), then the coding rail's Automations section, the follow-up's and the cron schedule's
-// sheets on a desktop, the reminder's on a phone, and the session the tweets' run arrived in. A browser test: it runs only with
-// `CHROMIUM_BIN` and `AUTOMATION_SHOTS` naming the folder the PNGs go to (`docs/`).
+// The README's screenshots, from a real Pi Roam server with this plugin and a faux model: four sessions' agents make
+// five schedules and a wait (one runs at once and is answered, one is paused, a one-off reminder in two hours, a one-off
+// follow-up that ran and is done, a wait on a gate that says no), then the coding rail's Automations section, the
+// follow-up's, the cron schedule's and the wait's sheets on a desktop, the reminder's on a phone, and the session the
+// tweets' run arrived in. A browser test: it runs only with `CHROMIUM_BIN` and `AUTOMATION_SHOTS` naming the folder the
+// PNGs go to (`docs/`).
 
-import { cp, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
@@ -113,6 +114,16 @@ const REVIEW_SCRIPT = [
 	"Armin approved PR #412 with two nits: a missing test for the empty list, and a typo in the changelog.",
 ];
 
+/** The fourth session's agent: waits on a pull request with a gate that says it is open. */
+const GATE_SCRIPT = [
+	script(
+		`return await ${TOOLS}wait({ name: 'PR #7 merged', gate: 'gh-pr-merged.sh', args: ['dbachelder/web', '7'], ` +
+			"prompt: 'The PR is merged: rebase the follow-up branch and open its PR.', " +
+			"until: new Date(Date.now() + 3 * 86400000).toISOString() });",
+	),
+	"I'll go on with the follow-up once PR #7 is merged.",
+];
+
 it("leaves the README's screenshots", BROWSER, async () => {
 	const plugin = await pluginCopy();
 	const page = await openPage(
@@ -137,16 +148,22 @@ it("leaves the README's screenshots", BROWSER, async () => {
 		await sessionsAnswer(world, REVIEW_SCRIPT);
 		const review = await newSession(world, "PR #412");
 		await say(world, review, "Check back on Armin's review of PR #412 in a bit");
+		const gates = join(world.t.home, ".agents/gates");
+		await mkdir(gates, { recursive: true });
+		await writeFile(join(gates, "gh-pr-merged.sh"), '#!/bin/sh\necho "$1#$2 is OPEN"\nexit 1\n', { mode: 0o755 });
+		await sessionsAnswer(world, GATE_SCRIPT);
+		const waiting = await newSession(world, "Follow-up branch");
+		await say(world, waiting, "Rebase the follow-up and open its PR once PR #7 is merged");
 		const rows = await overview(
 			world,
-			(rows) => rows.length === 5 && rows.filter((row) => row.runs === 1 && row.lastAt > 0).length === 2,
+			(rows) => rows.length === 6 && rows.filter((row) => row.runs === 1 && row.lastAt > 0).length === 2,
 		);
 		const manage = (name: string) =>
 			`[data-automation-row="${rows.find((row) => row.name === name)!.schedule}"] [data-automation-manage]`;
 
 		await sharp(b, DESKTOP);
 		await page.open("/?app=pi.coding.app");
-		await b.wait(`document.querySelectorAll("[data-automation-row]").length === 5`);
+		await b.wait(`document.querySelectorAll("[data-automation-row]").length === 6`);
 		await b.wait(`document.querySelector("[data-automation-section]")?.textContent.includes("in 13h")`);
 		await b.wait(`document.querySelector("[data-automation-section]")?.textContent.includes("once, in 2h")`);
 		await b.wait(`document.querySelector("[data-automation-done]") !== null`);
@@ -166,6 +183,13 @@ it("leaves the README's screenshots", BROWSER, async () => {
 		await b.wait(`document.querySelector("[data-automation-cron]") !== null`);
 		await b.settled("[data-automation-sheet]");
 		await shot(b, "5-sheet-cron");
+		await b.escape();
+		await b.wait(`document.querySelector("[data-automation-sheet]") === null`);
+
+		await b.click(manage("PR #7 merged"));
+		await b.wait(`document.querySelector("[data-automation-gate]") !== null`);
+		await b.settled("[data-automation-sheet]");
+		await shot(b, "6-sheet-gate");
 		await b.escape();
 		await b.wait(`document.querySelector("[data-automation-sheet]") === null`);
 
