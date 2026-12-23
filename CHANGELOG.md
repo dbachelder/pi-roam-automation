@@ -4,6 +4,7 @@
 
 - The input of a wait that is over is named "Wait over: …" instead of "Schedule: …". The Threads plugin (0.6.0) ends the
   session's snooze by it.
+- The plugin is on npm as `@dbachelder/pi-roam-automation`. Installs from git keep working.
 
 ### Changed
 

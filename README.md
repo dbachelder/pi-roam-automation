@@ -8,19 +8,23 @@ hours and tell me what's new", "remind me to call the dentist in 2 hours"); it m
 schedule tools; at each run the plugin sends the schedule's task to the session's main conversation, and the agent's
 final answer is the run's report. The Pi's owners see every schedule in the coding app's rail, under **Automations**.
 
-<img src="docs/1-rail.png" width="384" alt="The coding rail's Automations section: five schedules and a wait, when each runs next, one paused, a one-off due in 2 hours and one done">
+<img src="https://raw.githubusercontent.com/dbachelder/pi-roam-automation/main/docs/1-rail.png" width="384" alt="The coding rail's Automations section: five schedules and a wait, when each runs next, one paused, a one-off due in 2 hours and one done">
 
 ## Install
 
-Into a running Pi (Pi Roam 1.11 or newer): **Add plugin** on the Plugins page with this repository's address
-(`https://github.com/dbachelder/pi-roam-automation`), or from a terminal on the Pi's machine:
+Into a running Pi (Pi Roam 1.11 or newer): **Add plugin** on the Plugins page with
+`npm:@dbachelder/pi-roam-automation`, or from a terminal on the Pi's machine:
 
 ```sh
-pi-roam plugin install https://github.com/dbachelder/pi-roam-automation
+pi-roam plugin install npm:@dbachelder/pi-roam-automation
 ```
+
+Or from git: `pi-roam plugin install git:github.com/dbachelder/pi-roam-automation`.
 
 Its one runtime dependency is [croner](https://github.com/Hexagon/croner), which reads the cron expressions and has
 none of its own. Don't run it beside the original: an agent would get both sets of schedule tools.
+
+It works on its own. With the [Threads](#with-threads) sidebar, a session you snoozed comes back when its wait is over.
 
 ## How it works
 
@@ -46,7 +50,7 @@ none of its own. Don't run it beside the original: an agent would get both sets 
   run under way (`followUp`). Its request id is the schedule's and the slot's, so a run sent again after a restart is
   placed once.
 
-  ![A run in its session: the schedule's input and the agent's report](docs/4-run.png)
+  ![A run in its session: the schedule's input and the agent's report](https://raw.githubusercontent.com/dbachelder/pi-roam-automation/main/docs/4-run.png)
 
 - **Timing:** one timer on the server, armed for the earliest due schedule. A schedule's slots are its next run plus
   whole intervals; a run late by several (Pi was down) runs once, and the next is the first slot after it. A resumed
@@ -58,11 +62,11 @@ none of its own. Don't run it beside the original: an agent would get both sets 
   and next run (a one-off: "Runs once at …", "Ran once at …"), last run and last failure, and Pause or Resume (none
   for a done one-off), Run now and Delete.
 
-  ![A done one-off's sheet](docs/2-sheet.png)
+  ![A done one-off's sheet](https://raw.githubusercontent.com/dbachelder/pi-roam-automation/main/docs/2-sheet.png)
 
   On a phone the rail is in the drawer, and the sheet fills the screen:
 
-  <img src="docs/3-sheet-phone.png" width="390" alt="A one-off's sheet on a phone: runs once at a time">
+  <img src="https://raw.githubusercontent.com/dbachelder/pi-roam-automation/main/docs/3-sheet-phone.png" width="390" alt="A one-off's sheet on a phone: runs once at a time">
 
 ## Cron expressions
 
@@ -87,7 +91,7 @@ Five fields: minute, hour, day of month, month, day of week (0 and 7 are Sunday)
   while the session is working, whatever it is working on; other slots wait their turn.
 - Not taken: seconds, years, `@reboot`, Jenkins' `H`, ranges that wrap (`22-2`: write `22,23,0-2`).
 
-<img src="docs/5-sheet-cron.png" alt="A cron schedule's sheet: its task, expression, time zone and next run">
+<img src="https://raw.githubusercontent.com/dbachelder/pi-roam-automation/main/docs/5-sheet-cron.png" alt="A cron schedule's sheet: its task, expression, time zone and next run">
 
 ## Gates
 
@@ -103,10 +107,7 @@ out), and the agent isn't woken until the wait is over:
 A wait ends once. It is a schedule like the others: listed, paused, resumed and removed the same way, one of the 20 a
 session may have. Run now sends its prompt without asking the gate and leaves the wait as it is.
 
-With [Threads](https://github.com/dbachelder/pi-roam-threads) 0.6.0 or newer, a wait that is over also ends the
-session's snooze there. Neither plugin needs the other.
-
-<img src="docs/6-sheet-gate.png" alt="A wait's sheet: the gate and its arguments, how often it was checked, its last answer and the deadline">
+<img src="https://raw.githubusercontent.com/dbachelder/pi-roam-automation/main/docs/6-sheet-gate.png" alt="A wait's sheet: the gate and its arguments, how often it was checked, its last answer and the deadline">
 
 ### Writing one
 
@@ -140,6 +141,23 @@ Only a file of that folder, by its name, with its arguments passed as they are (
 the session's agents hold Work on the machine, as their own tools need. A gate runs as the account Pi uses there, so an
 agent that can write executable files there can have them run; to keep a place's agents from that, switch `wait` off in
 its Settings under Agent tools. What a gate printed reaches the agent marked as data, not instructions.
+
+## With Threads
+
+Optional: [Threads](https://github.com/dbachelder/pi-roam-threads) (0.6.0 or newer) is a sidebar that groups sessions
+into Inbox, Working, Snoozed and Settled. With both installed, a session can stay out of sight until its wait is over:
+
+1. Tell the agent what to wait for: "go on once PR 412 is merged". It calls `wait` and ends its turn.
+2. Snooze the session in Threads until you wake it.
+3. When the gate passes, the agent goes on and the session leaves Snoozed. The same happens at the wait's deadline, and
+   when its gate has been failing for an hour.
+
+Only a wait does that: an interval, a cron schedule or a reminder leaves the snooze alone. There is nothing to set up, and
+neither plugin needs the other.
+
+```sh
+pi-roam plugin install npm:@dbachelder/pi-roam-threads
+```
 
 ## With Discord
 

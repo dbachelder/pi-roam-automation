@@ -10,7 +10,18 @@
 		"type": "git",
 		"url": "git+https://github.com/dbachelder/pi-roam-automation.git"
 	},
+	"homepage": "https://github.com/dbachelder/pi-roam-automation#readme",
+	"bugs": "https://github.com/dbachelder/pi-roam-automation/issues",
 	"type": "module",
+	"files": [
+		"*.ts",
+		"*.tsx",
+		"plugin.json",
+		"CHANGELOG.md"
+	],
+	"publishConfig": {
+		"access": "public"
+	},
 	"exports": {
 		"./contract": "./contract.ts"
 	},
