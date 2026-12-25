@@ -58,7 +58,7 @@ const MINUTE = 60_000;
 async function pluginCopy(): Promise<string> {
 	const copy = await mkdtemp(join(tmpdir(), "automation-plugin-"));
 	for (const name of await readdir(ROOT))
-		if (/\.(ts|tsx|json|md)$/.test(name) && name !== "package-lock.json")
+		if (/\.(ts|tsx|css|json|md)$/.test(name) && name !== "package-lock.json")
 			await cp(join(ROOT, name), join(copy, name));
 	// Its one dependency, which the server bundles.
 	await cp(join(ROOT, "node_modules/croner"), join(copy, "node_modules/croner"), { recursive: true });
@@ -364,6 +364,69 @@ it("makes a cron schedule, changes its zone alone, and turns it into an interval
 	assert.match(JSON.stringify(entries), /cron 0 9 \* \* MON-FRI \(America\/New_York\)/);
 	assert.match(JSON.stringify(entries), /refused: .*write five fields/);
 	assert.equal((await overview((rows) => rows.length > 0, "one schedule")).length, 1);
+});
+
+/** Calls the owners' overview. */
+function calls<T>(fn: (ref: Awaited<ReturnType<typeof overviewRef>>, ctx: Ctx<PiRoamPrincipal>) => Promise<T>) {
+	return as(owner, async (ctx) => fn(await overviewRef(ctx), ctx));
+}
+
+const overviewRef = (ctx: Ctx<PiRoamPrincipal>) => ctx.get(AutomationOverview, {});
+
+/** Where session `session`'s agents work. */
+function locationOf(session: SessionId) {
+	return as(owner, async (ctx) => {
+		const things = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
+		const [row] = (await until(things.list, (list) => list.rows.length > 0, within("the agent's row", ctx))).rows;
+		const agent = await ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, row!)! });
+		return (await until(agent.location, (at) => at !== null, within("the agent's location", ctx)))!;
+	});
+}
+
+it("lets the owners make and change schedules and waits in any session", async () => {
+	const file = await fileGate();
+	await sessionsAnswer(["Fine."]);
+	const session = await newSession("News desk");
+	const daily = { name: "News", prompt: "Read the news", cron: "0 9 * * *", zone: "Europe/Vienna" };
+	await calls((ref, ctx) => ref.schedule({ session, words: daily }, ctx));
+	const [made] = await overview((rows) => rows.length === 1, "the schedule");
+	assert.equal(made!.session, session);
+	assert.equal(made!.cron, "0 9 * * *");
+	await calls((ref, ctx) => ref.change({ schedule: made!.schedule, name: "Papers" }, ctx));
+	const [named] = await overview((rows) => rows[0]?.name === "Papers", "its new name");
+	assert.equal(named!.nextAt, made!.nextAt);
+	await calls((ref, ctx) => ref.change({ schedule: made!.schedule, every: "2h" }, ctx));
+	await overview((rows) => rows[0]?.every === 120 && rows[0].cron === "", "its interval");
+	await assert.rejects(
+		calls((ref, ctx) => ref.schedule({ session, words: { ...daily, cron: "nonsense" } }, ctx)),
+		/automation: /,
+	);
+
+	const { machine, folder } = await locationOf(session);
+	const location = { machine, folder };
+	const library = await calls((ref, ctx) => ref.gates({ session, location }, ctx));
+	assert.deepEqual(
+		library.gates.map(({ script }) => script),
+		["file-exists.sh"],
+	);
+	const words = {
+		name: "The file",
+		prompt: "Go on",
+		gate: "file-exists.sh",
+		args: [file, "x"],
+		until: new Date(Date.now() + 60 * MINUTE).toISOString(),
+		location,
+	};
+	assert.deepEqual(await calls((ref, ctx) => ref.wait({ session, words }, ctx)), {
+		passed: false,
+		output: "not there",
+	});
+	await overview((rows) => rows.some((row) => row.gate?.script === "file-exists.sh"), "the wait");
+	// One that passes already is told and makes nothing.
+	await writeFile(file, "");
+	const passed = await calls((ref, ctx) => ref.wait({ session, words: { ...words, name: "Again" } }, ctx));
+	assert.equal(passed.passed, true);
+	assert.equal((await overview((rows) => rows.length > 0, "the rows")).length, 2);
 });
 
 it("refuses the overview to a person who is no owner", async () => {

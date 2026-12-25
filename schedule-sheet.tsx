@@ -1,7 +1,7 @@
-// One schedule's sheet, from its row in the rail's Automations section: its task, interval or cron expression and next run (a one-off:
-// "Runs once at …", or "Ran once at …" once done), last run and its last failure, and Open session, Pause or Resume
-// (none for a one-off that is done), Run now and Delete (asked in place). The owners' overview makes the
-// calls; each refusal shows in the sheet.
+// One schedule's sheet, from its row in the rail's Automations section or tab: its task, interval or cron expression and
+// next run (a one-off: "Runs once at …", or "Ran once at …" once done), last run and its last failure, and Open session,
+// Edit (its form in the sheet's place, `schedule-form.tsx`), Pause or Resume (neither for a one-off that is done), Run
+// now and Delete (asked in place). The owners' overview makes the calls; each refusal shows in the sheet.
 
 import { Button, KeyValue, Stack, Text } from "@earendil-works/elanor-react";
 import type { Context } from "@earendil-works/pi-roam/v1";
@@ -14,8 +14,11 @@ import {
 	useLinks,
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
+import { useState } from "react";
 import { messages } from "./messages.ts";
 import type { ScheduleId, ScheduleRow } from "./own.ts";
+import { timeText } from "./row-text.ts";
+import { EditSchedule, type FormCalls } from "./schedule-form.tsx";
 import { everyText, isDone, isOnce } from "./slots.ts";
 import { gateText } from "./waits.ts";
 
@@ -23,7 +26,7 @@ import { gateText } from "./waits.ts";
 type Call = (args: { readonly schedule: ScheduleId }, ctx: Context) => Promise<null>;
 
 /** What the sheet calls: the overview's methods. */
-export type OverviewCalls = {
+export type OverviewCalls = FormCalls & {
 	readonly pause: Call;
 	readonly resume: Call;
 	readonly run: Call;
@@ -47,6 +50,13 @@ export function ScheduleSheet({
 	const action = useAction();
 	const schedule = row.schedule;
 	const done = isDone(row.nextAt);
+	const [editing, setEditing] = useState(false);
+	if (editing)
+		return (
+			<SheetFrame onClose={onClose} title={row.name}>
+				<EditSchedule onDone={() => setEditing(false)} overview={overview} row={row} />
+			</SheetFrame>
+		);
 	return (
 		<SheetFrame onClose={onClose} title={row.name}>
 			<Stack data-automation-sheet={schedule} gap="medium">
@@ -131,6 +141,11 @@ export function ScheduleSheet({
 						{t("openSession")}
 					</Button>
 					{done ? null : (
+						<Button data-automation-edit="" hierarchy="secondary" onClick={() => setEditing(true)}>
+							{t("edit")}
+						</Button>
+					)}
+					{done ? null : (
 						<Button
 							data-automation-toggle=""
 							hierarchy="secondary"
@@ -169,9 +184,4 @@ export function ScheduleSheet({
 			</Stack>
 		</SheetFrame>
 	);
-}
-
-/** Time `at` in the reader's locale and zone, to the minute. */
-function timeText(at: number): string {
-	return new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }

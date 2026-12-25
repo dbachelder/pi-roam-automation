@@ -162,8 +162,40 @@ export const WaitAnswer = obj({ passed: bool(), output: str(), schedule: union([
 /** What `gates` answers: the library's folder and its gates. */
 export const GatesAnswer = obj({ folder: str(), gates: arr(GateScript) });
 
-/** One schedule of the calling session, by id. */
+/** One schedule, by id. */
 const OneSchedule = obj({ schedule: ScheduleId });
+
+/** What a new schedule is asked for with (`requests.ts`). */
+export const ScheduleWords = obj({
+	name: Name,
+	prompt: Prompt,
+	every: opt(EveryText),
+	cron: opt(CronText),
+	zone: opt(ZoneText),
+	first: opt(TimeText),
+});
+
+/** What a schedule is changed with: what is left out stays. */
+export const ChangeWords = obj({
+	schedule: ScheduleId,
+	name: opt(Name),
+	prompt: opt(Prompt),
+	every: opt(EveryText),
+	cron: opt(CronText),
+	zone: opt(ZoneText),
+	next: opt(TimeText),
+});
+
+/** What a new wait is asked for with; its gate runs at `location`. */
+export const WaitWords = obj({
+	name: Name,
+	prompt: Prompt,
+	gate: str({ min: 1, max: GATE_MAX }),
+	args: arr(str({ max: ARG_MAX }), { max: ARGS_MAX }),
+	every: opt(EveryText),
+	until: TimeText,
+	location: LocationInput,
+});
 
 /**
  * The schedules of the calling session, for its own worker alone (the agents' tools; admitted with the session):
@@ -180,46 +212,14 @@ export const AutomationAgents = automationPlugin.remote("agents", {
 	admission: obj({ session: SessionId }),
 	state: {},
 	methods: {
-		schedule: method(
-			obj({
-				name: Name,
-				prompt: Prompt,
-				every: opt(EveryText),
-				cron: opt(CronText),
-				zone: opt(ZoneText),
-				first: opt(TimeText),
-			}),
-			AgentSchedule,
-		),
+		schedule: method(ScheduleWords, AgentSchedule),
 		list: method(obj({}), obj({ schedules: arr(AgentSchedule) })),
-		change: method(
-			obj({
-				schedule: ScheduleId,
-				name: opt(Name),
-				prompt: opt(Prompt),
-				every: opt(EveryText),
-				cron: opt(CronText),
-				zone: opt(ZoneText),
-				next: opt(TimeText),
-			}),
-			AgentSchedule,
-		),
+		change: method(ChangeWords, AgentSchedule),
 		pause: method(OneSchedule, AgentSchedule),
 		resume: method(OneSchedule, AgentSchedule),
 		run: method(OneSchedule, AgentSchedule),
 		remove: method(OneSchedule, nul()),
-		wait: method(
-			obj({
-				name: Name,
-				prompt: Prompt,
-				gate: str({ min: 1, max: GATE_MAX }),
-				args: arr(str({ max: ARG_MAX }), { max: ARGS_MAX }),
-				every: opt(EveryText),
-				until: TimeText,
-				location: LocationInput,
-			}),
-			WaitAnswer,
-		),
+		wait: method(WaitWords, WaitAnswer),
 		gates: method(obj({ location: LocationInput }), GatesAnswer),
 	},
 });
@@ -234,16 +234,21 @@ export const Overview = obj({ rows: arr(ScheduleRow), more: bool() });
 export type Overview = Static<typeof Overview>;
 
 /**
- * Every schedule of the Pi for its owners (the coding app's rail): `schedules`, live; `pause`, `resume`, `run` (now,
- * once) and `remove` one by id.
+ * Every schedule of the Pi for its owners (the coding app's rail): `schedules`, live; `schedule` and `wait` make one in
+ * a session (a gate that passed already makes no wait), `gates` lists the library that session's agents reach at
+ * `location`, `change` sets what it is given; `pause`, `resume`, `run` (now, once) and `remove` one by id.
  */
 export const AutomationOverview = automationPlugin.remote("overview", {
-	version: 2,
+	version: 3,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
 	state: { schedules: Overview },
 	methods: {
+		schedule: method(obj({ session: SessionId, words: ScheduleWords }), nul()),
+		wait: method(obj({ session: SessionId, words: WaitWords }), obj({ passed: bool(), output: str() })),
+		gates: method(obj({ session: SessionId, location: LocationInput }), GatesAnswer),
+		change: method(ChangeWords, nul()),
 		pause: method(OneSchedule, nul()),
 		resume: method(OneSchedule, nul()),
 		run: method(OneSchedule, nul()),

@@ -1,0 +1,190 @@
+/* The Automations tab, on the grid of the rail it is drawn in (`--rail-row-*`, the coding app's), and the form. */
+.tab {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.tools,
+.choices {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	padding-inline: var(--rail-row-start, 0) var(--rail-row-end, 0);
+}
+
+.choices {
+	justify-content: space-between;
+}
+
+.search {
+	flex: 1;
+	min-inline-size: 0;
+}
+
+.tab .list {
+	gap: 0;
+}
+
+/* The name's link covers the row; the switch and the button lie above it. */
+.row {
+	position: relative;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	column-gap: var(--semantic-dimension-space-gap-small);
+	padding-block: var(--semantic-dimension-space-gap-x-small);
+	padding-inline: var(--rail-row-start, 0) var(--rail-row-end, 0);
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.row:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.row:has(.link:focus-visible) {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+.link {
+	overflow: hidden;
+	outline: none;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	text-decoration: none;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.link::after {
+	position: absolute;
+	inset: 0;
+	content: "";
+}
+
+.row[data-automation-off] .link {
+	color: var(--semantic-color-text-secondary);
+}
+
+.controls {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	z-index: 1;
+}
+
+.line {
+	grid-column: 1 / -1;
+	display: flex;
+	gap: 0.4rem;
+	min-inline-size: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	font-weight: 400;
+}
+
+.words {
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Above the row's link, so its reason shows under a pointer. */
+.failed {
+	position: relative;
+	z-index: 1;
+	flex: none;
+	color: var(--semantic-color-text-negative);
+}
+
+.done,
+.note {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.hint {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	font-weight: 400;
+}
+
+.note,
+.empty {
+	display: block;
+	padding-inline: var(--rail-row-start, 0) var(--rail-row-end, 0);
+}
+
+.empty {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--semantic-dimension-space-gap-small);
+	color: var(--semantic-color-text-secondary);
+}
+
+.form {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+}
+
+.field {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+}
+
+.label {
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-label);
+}
+
+.columns {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+	align-items: start;
+	gap: var(--semantic-dimension-space-gap-medium);
+}
+
+/* As the library's input, whose times and dates are the browser's own. */
+.native {
+	box-sizing: border-box;
+	inline-size: 100%;
+	/* The clock's button would make it taller than the fields beside it. */
+	block-size: calc(1lh + 2 * var(--semantic-dimension-space-control-padding-block-small));
+	padding-block: 0;
+	padding-inline: calc(
+		var(--semantic-dimension-space-control-padding-inline-small) -
+		var(--semantic-dimension-border-width-default)
+	);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-edge);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+}
+
+.native:hover {
+	background: var(--semantic-color-background-fill-secondary-hover);
+}
+
+.native:focus-visible {
+	border-color: var(--semantic-color-focus-ring);
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+.about {
+	margin: 0;
+	overflow: auto;
+	max-block-size: 10rem;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	white-space: pre-wrap;
+}
+
+.buttons {
+	justify-content: flex-end;
+}

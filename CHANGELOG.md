@@ -1,3 +1,12 @@
+## [0.5.0]
+
+### Added
+
+- An Automations tab in the [Threads](https://github.com/dbachelder/pi-roam-threads) sidebar (0.7.0 or newer), for the
+  Pi's owners: search, filter and sort every schedule and wait, and turn them on and off. Without Threads, the short
+  list in the coding app's rail stays as it was.
+- The owners can make schedules and waits themselves, in a session there is or a new one, and edit them.
+
 ## [0.4.0]
 
 ### Added

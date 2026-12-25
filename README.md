@@ -24,7 +24,8 @@ Or from git: `pi-roam plugin install git:github.com/dbachelder/pi-roam-automatio
 Its one runtime dependency is [croner](https://github.com/Hexagon/croner), which reads the cron expressions and has
 none of its own. Don't run it beside the original: an agent would get both sets of schedule tools.
 
-It works on its own. With the [Threads](#with-threads) sidebar, a session you snoozed comes back when its wait is over.
+It works on its own. With the [Threads](#with-threads) sidebar, automations get a tab of their own, and a session you
+snoozed comes back when its wait is over.
 
 ## How it works
 
@@ -59,8 +60,9 @@ It works on its own. With the [Threads](#with-threads) sidebar, a session you sn
   archived"); a removed session's schedule goes at its next run.
 - **The rail** (owners only, everyone else sees nothing): each schedule with when it runs next ("in 13h", a one-off
   "once, in 2h"), linking to its session, done one-offs last and muted; its "…" opens a sheet with its task, interval
-  and next run (a one-off: "Runs once at …", "Ran once at …"), last run and last failure, and Pause or Resume (none
-  for a done one-off), Run now and Delete.
+  and next run (a one-off: "Runs once at …", "Ran once at …"), last run and last failure, and Edit, Pause or
+  Resume (none of them for a done one-off), Run now and Delete. With Threads, a [tab](#the-automations-tab) takes its
+  place.
 
   ![A done one-off's sheet](https://raw.githubusercontent.com/dbachelder/pi-roam-automation/main/docs/2-sheet.png)
 
@@ -144,20 +146,40 @@ its Settings under Agent tools. What a gate printed reaches the agent marked as 
 
 ## With Threads
 
-Optional: [Threads](https://github.com/dbachelder/pi-roam-threads) (0.6.0 or newer) is a sidebar that groups sessions
-into Inbox, Working, Snoozed and Settled. With both installed, a session can stay out of sight until its wait is over:
+Optional: [Threads](https://github.com/dbachelder/pi-roam-threads) is a sidebar that groups sessions into Inbox, Working,
+Snoozed and Settled. There is nothing to set up, and neither plugin needs the other.
+
+```sh
+pi-roam plugin install npm:@dbachelder/pi-roam-threads
+```
+
+### The Automations tab
+
+With Threads 0.7.0 or newer, the Pi's owners manage every automation in a tab between Threads and Projects:
+
+<img src="https://raw.githubusercontent.com/dbachelder/pi-roam-automation/main/docs/7-tab.png" width="384" alt="The Automations tab: a search field, a filter and a sort above five automations, each with a switch and a second line saying when it runs and in which session">
+
+- The second line says what makes it run, when it runs next and which session it wakes, and "Failed" if its last run
+  did. A click opens the session, the switch pauses and resumes, and "…" opens the sheet with Edit, Run now and Delete.
+- Search looks in names, tasks, sessions, cron expressions and scripts. Filter by enabled, paused, waiting on a script,
+  failed or done; sort by next run, last run, newest or name. The device remembers both.
+- **+** makes one: once, at an interval, every day, on weekdays, every week, by a cron expression, or when a
+  [script](#gates) passes. It wakes a session there is or a new one. A wait needs one there is, as its script runs in
+  that session's folder.
+- Edit changes the name, the task and when it runs. A wait's script, checks and deadline stay as they were made.
+
+<img src="https://raw.githubusercontent.com/dbachelder/pi-roam-automation/main/docs/8-form.png" alt="The form of a new automation: its name, its task, weekdays at 9:00, the time zone and the next run">
+
+### Snoozing until a wait is over
+
+With Threads 0.6.0 or newer, a session can stay out of sight until its wait is over:
 
 1. Tell the agent what to wait for: "go on once PR 412 is merged". It calls `wait` and ends its turn.
 2. Snooze the session in Threads until you wake it.
 3. When the gate passes, the agent goes on and the session leaves Snoozed. The same happens at the wait's deadline, and
    when its gate has been failing for an hour.
 
-Only a wait does that: an interval, a cron schedule or a reminder leaves the snooze alone. There is nothing to set up, and
-neither plugin needs the other.
-
-```sh
-pi-roam plugin install npm:@dbachelder/pi-roam-threads
-```
+Only a wait does that: an interval, a cron schedule or a reminder leaves the snooze alone.
 
 ## With Discord
 
@@ -180,5 +202,5 @@ npm install --ignore-scripts
 npm run check
 npm test
 # the README's screenshots, from a real server and page (a Chromium at CHROMIUM_BIN):
-CHROMIUM_BIN=<chromium> AUTOMATION_SHOTS=docs npm test
+CHROMIUM_BIN=<chromium> AUTOMATION_SHOTS=docs THREADS_DIR=<a checkout of Threads> npm test
 ```

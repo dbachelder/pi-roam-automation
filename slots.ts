@@ -2,7 +2,7 @@
 // time. A schedule's slots are its next run's time plus whole intervals: a run late by several intervals (Pi was down,
 // the schedule waited behind a busy one) runs once, and the next one is the first slot after it. A one-off (interval
 // `ONCE`) runs once, at its next run; after that run it has none (`NO_RUN`): it is done. Pure: every facet and the
-// tests import it. Cron schedules' slots are `cron.ts`'s, the server's alone.
+// tests import it. Cron schedules' slots are `cron.ts`'s.
 
 /** The shortest interval, in minutes: a schedule wakes a model at most four times an hour. */
 export const EVERY_MIN = 15;

@@ -6,7 +6,7 @@
 // The hold is the rail's for the app's life: the rail stays mounted, also in a phone's closed drawer.
 
 import { IconButton, SideNavigation } from "@earendil-works/elanor-react";
-import type { MessagesOf, Translator, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { MessageData, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	CalendarMonthIcon,
 	ErrorLine,
@@ -18,22 +18,34 @@ import {
 	useSheet,
 } from "@earendil-works/pi-roam/v1/web";
 import type { CodingRailSection } from "@earendil-works/pi-roam/v1/web/coding";
-import { memo, useEffect, useId, useState } from "react";
+import { type ComponentType, memo, useId } from "react";
+import { AutomationsTab } from "./manage.tsx";
 import { messages } from "./messages.ts";
 import { AutomationOverview, type ScheduleRow } from "./own.ts";
 import { automationPlugin } from "./plugin.ts";
+import { untilText, useMinuteClock } from "./row-text.ts";
 import { type OverviewCalls, ScheduleSheet } from "./schedule-sheet.tsx";
 import { isDone, isOnce } from "./slots.ts";
 
 /** What the section reads of the overview. */
 const READ = ["schedules"] as const;
 
+/**
+ * A rail section a rail with tabs draws as a tab of its own instead: under its title, by its own component. The coding
+ * app's rail has no tabs and draws the section. A shape rather than a registry, so neither plugin needs the other: the
+ * Threads plugin reads the same field (`rail.tsx` there).
+ */
+type RailTab = CodingRailSection & {
+	readonly tab: { readonly title: MessageData; readonly component: ComponentType<{ readonly root: WorkspaceId }> };
+};
+
 /** The section's entry in `CodingRailSections`: below Pinned (10), above Places (50). */
-export const AUTOMATIONS_SECTION: CodingRailSection = {
+export const AUTOMATIONS_SECTION: RailTab = {
 	slot: "body",
 	part: automationPlugin.id("automations"),
 	order: 20,
 	component: AutomationsSection,
+	tab: { title: messages.message("automations"), component: AutomationsTab },
 };
 
 /** The section (see the file's head). */
@@ -121,24 +133,4 @@ function When({ row, now }: { readonly row: ScheduleRow; readonly now: number })
 	if (row.gate !== undefined) return t("waiting");
 	const until = untilText(row.nextAt - now, t);
 	return isOnce(row) ? t("once", until) : until;
-}
-
-/** How long until a run `ms` from now, in its largest whole unit; "due now" once it is due. */
-function untilText(ms: number, t: Translator<typeof messages.namespace, MessagesOf<typeof messages>>): string {
-	if (ms <= 0) return t("dueNow");
-	const minutes = Math.ceil(ms / 60_000);
-	if (minutes < 60) return t("inMinutes", minutes);
-	const hours = Math.round(minutes / 60);
-	if (hours < 48) return t("inHours", hours);
-	return t("inDays", Math.round(hours / 24));
-}
-
-/** The time now, renewed each half minute while the section is mounted: the rows' "in 3h" stays current. */
-function useMinuteClock(): number {
-	const [now, setNow] = useState(() => Date.now());
-	useEffect(() => {
-		const timer = setInterval(() => setNow(Date.now()), 30_000);
-		return () => clearInterval(timer);
-	}, []);
-	return now;
 }

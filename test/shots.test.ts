@@ -3,7 +3,9 @@
 // follow-up that ran and is done, a wait on a gate that says no), then the coding rail's Automations section, the
 // follow-up's, the cron schedule's and the wait's sheets on a desktop, the reminder's on a phone, and the session the
 // tweets' run arrived in. A browser test: it runs only with `CHROMIUM_BIN` and `AUTOMATION_SHOTS` naming the folder the
-// PNGs go to (`docs/`).
+// PNGs go to (`docs/`). With `THREADS_DIR` naming a checkout of the Threads plugin, a second case runs both plugins: the
+// Automations tab, a daily automation made in a new session with its form, renamed, switched off, searched and filtered,
+// and a wait on a script made in a session there is.
 
 import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -48,6 +50,7 @@ import { AutomationOverview, type ScheduleRow } from "../own.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SHOTS = process.env.AUTOMATION_SHOTS;
+const THREADS = process.env.THREADS_DIR;
 
 /** Builds a server and a page: about 10 s alone, far more under load. */
 const BROWSER = {
@@ -215,13 +218,144 @@ it("leaves the README's screenshots", BROWSER, async () => {
 	}
 });
 
-/** The plugin's own files in a folder of their own (see `e2e.test.ts`). */
-async function pluginCopy(): Promise<string> {
+it(
+	"manages automations in the Threads sidebar's tab",
+	{
+		...BROWSER,
+		skip: BROWSER.skip || (THREADS === undefined ? "no THREADS_DIR" : false),
+	},
+	async () => {
+		const plugins = [await pluginCopy(), await pluginCopy(THREADS)];
+		const page = await openPage(
+			{
+				plugins: [...plugins, TEST_MODEL_PROVIDER],
+				as: (server, ctx) => machineOwner(server, ctx),
+				viewport: DESKTOP,
+			},
+			context,
+		);
+		const b = page.browser;
+		const tab = "[data-automation-tab]";
+		const pick = async (choice: string, option: string) => {
+			await b.click(`[data-automation-choice="${choice}"]`);
+			await b.wait(`document.querySelector('[data-automation-option="${option}"]')?.getClientRects().length > 0`);
+			await b.click(`[data-automation-option="${option}"]`);
+			// The library keeps a closed list in the page, hidden.
+			await b.wait(
+				`![...document.querySelectorAll("[data-automation-option]")].some((option) => option.getClientRects().length > 0)`,
+			);
+		};
+		const shows = (count: number) =>
+			b.wait(`document.querySelectorAll("${tab} [data-automation-row]").length === ${count}`);
+		const closed = () => b.wait(`document.querySelector("[data-automation-form]") === null`);
+		try {
+			const world = { t: page.server, owner: page.as, pi: await piOf(page.server) };
+			await sessionsAnswer(world, NEWS_SCRIPT);
+			const news = await newSession(world, "News desk");
+			await say(
+				world,
+				news,
+				"Give me the morning news every day at 7, and a weekly dependency audit, paused for now",
+			);
+			await overview(world, (rows) => rows.length === 3);
+			await sessionsAnswer(world, ["Fine."]);
+			const waiting = await newSession(world, "Follow-up branch");
+			await say(world, waiting, "Hello");
+			const gates = join(world.t.home, ".agents/gates");
+			await mkdir(gates, { recursive: true });
+			await writeFile(
+				join(gates, "gh-pr-merged.sh"),
+				"#!/bin/sh\n# Passes once a pull request is merged.\n# Usage: gh-pr-merged.sh <owner/repo> <number>\n" +
+					'echo "$1#$2 is OPEN"\nexit 1\n',
+				{ mode: 0o755 },
+			);
+
+			await sharp(b, DESKTOP);
+			await page.open("/?app=pi.coding.app");
+			await b.wait(`document.querySelectorAll("[role=tab]").length === 3`);
+			await b.click("[role=tab]:nth-of-type(2)");
+			await shows(3);
+
+			// A daily one in a new session.
+			await b.click("[data-automation-new]");
+			await b.type("[data-automation-name]", "Standup notes");
+			await b.type("[data-automation-prompt]", "Collect what changed since yesterday in five bullet points.");
+			await pick("kind", "weekdays");
+			await b.wait(`document.querySelector("[data-automation-save]")?.disabled === false`);
+			await b.settled("[data-automation-form]");
+			await shot(b, "8-form");
+			await b.click("[data-automation-save]");
+			await closed();
+			await shows(4);
+			const [standup] = (await overview(world, (rows) => rows.length === 4)).filter(
+				({ name }) => name === "Standup notes",
+			);
+			const row = `[data-automation-row="${standup!.schedule}"]`;
+
+			// A wait on a script in a session there is.
+			await b.click("[data-automation-new]");
+			await b.type("[data-automation-name]", "PR #7 merged");
+			await b.type("[data-automation-prompt]", "Rebase the follow-up branch and open its PR.");
+			await pick("kind", "gate");
+			await b.click("[data-automation-session]");
+			await b.click(`[data-automation-pick="${waiting}"]`);
+			await b.wait(`document.querySelector('[data-automation-choice="gate"]') !== null`);
+			await pick("gate", "gh-pr-merged.sh");
+			await b.type('[data-automation-field="args"]', "dbachelder/web 7");
+			await b.settled("[data-automation-form]");
+			await b.click("[data-automation-save]");
+			await closed();
+			await shows(5);
+			const [wait] = (await overview(world, (rows) => rows.length === 5)).filter((each) => each.gate !== undefined);
+			if (wait?.gate?.args.join() !== "dbachelder/web,7")
+				throw new Error(`the wait's arguments: ${wait?.gate?.args}`);
+
+			// Its switch, the edit form, and the choices above the rows.
+			await b.wait(`document.querySelector("${tab}")?.textContent.includes("Follow-up branch")`);
+			const splitter = await b.box("[data-coding-splitter]");
+			await b.drag("[data-coding-splitter]", splitter.x + splitter.width / 2 + 80, splitter.y + splitter.height / 2);
+			const rail = await b.box("[data-coding-sidebar]");
+			const list = await b.box(tab);
+			await shot(b, "7-tab", { ...rail, height: list.y + list.height + 24 - rail.y });
+			await b.click(`${row} [data-automation-switch]`);
+			await overview(world, (rows) => rows.some(({ name, paused }) => name === "Standup notes" && paused));
+			await b.click(`${row} [data-automation-manage]`);
+			await b.click("[data-automation-edit]");
+			await b.type("[data-automation-name]", " (team)");
+			await pick("kind", "every");
+			await b.click("[data-automation-save]");
+			await closed();
+			await overview(world, (rows) => rows.some(({ name, every }) => name.includes("(team)") && every === 60));
+			await b.escape();
+			await b.wait(`document.querySelector("[data-automation-sheet]") === null`);
+			await pick("filter", "paused");
+			await shows(2);
+			await b.type("[data-automation-search] input, input[data-automation-search]", "audit");
+			await shows(1);
+
+			await sharp(b, PHONE);
+			await b.reload();
+			await b.click("[data-coding-rail-open]");
+			await b.settled("[data-coding-drawer]");
+			await pick("filter", "all");
+			await shows(5);
+			await b.click("[data-automation-new]");
+			await b.settled("[data-automation-form]");
+		} finally {
+			await page.close(context);
+			for (const plugin of plugins) await rm(plugin, { recursive: true, force: true });
+		}
+	},
+);
+
+/** Plugin `from`'s own files in a folder of their own (see `e2e.test.ts`). */
+async function pluginCopy(from = ROOT): Promise<string> {
 	const copy = await mkdtemp(join(tmpdir(), "automation-shots-"));
-	for (const name of await readdir(ROOT))
-		if (/\.(ts|tsx|json|md)$/.test(name) && name !== "package-lock.json")
-			await cp(join(ROOT, name), join(copy, name));
-	// Its one dependency, which the server bundles.
+	for (const name of await readdir(from))
+		if (/\.(ts|tsx|css|json|md)$/.test(name) && name !== "package-lock.json")
+			await cp(join(from, name), join(copy, name));
+	// This one's dependency, which the server bundles.
+	if (from !== ROOT) return copy;
 	await cp(join(ROOT, "node_modules/croner"), join(copy, "node_modules/croner"), { recursive: true });
 	return copy;
 }

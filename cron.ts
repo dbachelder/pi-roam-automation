@@ -1,4 +1,4 @@
-// Cron schedules, for the server alone (the page only shows the expression): standard five-field expressions read in an
+// Cron schedules, for the server and the page's form (`draft.ts`): standard five-field expressions read in an
 // IANA time zone, over croner. Names (MON-FRI, JAN), lists, ranges, steps, L, W, # and the nicknames (@daily) all work;
 // a day of month and a day of week together mean either, as in crontab.
 //
