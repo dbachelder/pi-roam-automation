@@ -204,3 +204,7 @@ npm test
 # the README's screenshots, from a real server and page (a Chromium at CHROMIUM_BIN):
 CHROMIUM_BIN=<chromium> AUTOMATION_SHOTS=docs THREADS_DIR=<a checkout of Threads> npm test
 ```
+
+To release, raise the version in `package.json` (and its lockfile) and `plugin.json`, and add its section to
+`CHANGELOG.md`. Once that is on `main` and the checks pass, `.github/workflows/ci.yml` publishes it to npm and makes the
+GitHub release.
