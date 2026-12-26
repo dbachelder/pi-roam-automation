@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { type Asked, listed } from "../listing.ts";
+import { type Asked, listed, waitingSessions } from "../listing.ts";
 import type { ScheduleRow } from "../own.ts";
 
 const row = (name: string, fields: Partial<Record<keyof ScheduleRow, unknown>> = {}): ScheduleRow =>
@@ -55,4 +55,16 @@ it("finds every word anywhere in the name, task, session or gate", () => {
 	assert.deepEqual(names({ search: "merged 7" }), ["Gated"]);
 	assert.deepEqual(names({ search: "desk", sessionOf: ({ name }) => (name === "Off" ? "News desk" : "") }), ["Off"]);
 	assert.deepEqual(names({ search: "news nothing" }), []);
+});
+
+it("tells which sessions wait, each once: not those paused, done or on a timer", () => {
+	const gate = { script: "file-exists.sh", args: ["x"] };
+	const rows = [
+		...ROWS,
+		row("Twice", { every: 0, gate, session: "session of Gated" }),
+		row("Held", { every: 0, gate, paused: true }),
+		row("Over", { every: 0, gate, nextAt: 0 }),
+		row("Another", { every: 0, gate }),
+	];
+	assert.deepEqual(waitingSessions(rows), ["session of Another", "session of Gated"]);
 });
