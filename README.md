@@ -172,11 +172,12 @@ With Threads 0.7.0 or newer, the Pi's owners manage every automation in a tab be
 
 ### Snoozing until a wait is over
 
-With Threads 0.6.0 or newer, a session can stay out of sight until its wait is over:
+With Threads 0.8.0 or newer, the Pi's owners see a session whose agent waits in Working, and in the Inbox once the agent
+is done. To put it out of sight until then:
 
-1. Tell the agent what to wait for: "go on once PR 412 is merged". It calls `wait` and ends its turn.
-2. Snooze the session in Threads until you wake it.
-3. When the gate passes, the agent goes on and the session leaves Snoozed. The same happens at the wait's deadline, and
+1. Tell the agent: "snooze this until PR 412 is merged, then deploy". It calls `wait`, snoozes the session until the
+   wait's deadline and ends its turn. With an older Threads, snooze it yourself.
+2. When the gate passes, the agent goes on and the session leaves Snoozed. The same happens at the wait's deadline, and
    when its gate has been failing for an hour.
 
 Only a wait does that: an interval, a cron schedule or a reminder leaves the snooze alone.

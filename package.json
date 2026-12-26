@@ -1,6 +1,6 @@
 {
 	"name": "@dbachelder/pi-roam-automation",
-	"version": "0.5.0",
+	"version": "0.6.0",
 	"description": "Schedules that wake a session's agent on a timer: the agent sets them up, each run's input is the schedule's task, its answer the report.",
 	"keywords": [
 		"pi-roam-plugin"

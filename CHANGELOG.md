@@ -1,3 +1,10 @@
+## [0.6.0]
+
+### Added
+
+- [Threads](https://github.com/dbachelder/pi-roam-threads) 0.8.0 or newer shows a session whose agent waits on a gate in
+  Working, for the Pi's owners, and returns it to the Inbox when the agent is done.
+
 ## [0.5.0]
 
 ### Added

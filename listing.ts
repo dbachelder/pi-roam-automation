@@ -1,6 +1,7 @@
 // Which automations the tab shows and in what order: a filter by how they stand, words anywhere in them, and a sort.
 // Pure.
 
+import type { SessionId } from "@earendil-works/pi-roam/v1";
 import type { ScheduleRow } from "./own.ts";
 import { isDone } from "./slots.ts";
 import { gateText } from "./waits.ts";
@@ -55,4 +56,9 @@ export function listed(
 	return rows
 		.filter((row) => SHOWN[filter](row) && found(row))
 		.sort((a, b) => ORDER[sort](a, b) || b.madeAt - a.madeAt);
+}
+
+/** The sessions with a wait still going, each once, in a fixed order. */
+export function waitingSessions(rows: readonly ScheduleRow[]): readonly SessionId[] {
+	return [...new Set(rows.filter(SHOWN.waiting).map(({ session }) => session))].sort();
 }

@@ -18,7 +18,8 @@ import {
 	useSheet,
 } from "@earendil-works/pi-roam/v1/web";
 import type { CodingRailSection } from "@earendil-works/pi-roam/v1/web/coding";
-import { type ComponentType, memo, useId } from "react";
+import { type ComponentType, memo, useEffect, useId } from "react";
+import { waitingSessions } from "./listing.ts";
 import { AutomationsTab } from "./manage.tsx";
 import { messages } from "./messages.ts";
 import { AutomationOverview, type ScheduleRow } from "./own.ts";
@@ -39,14 +40,36 @@ type RailTab = CodingRailSection & {
 	readonly tab: { readonly title: MessageData; readonly component: ComponentType<{ readonly root: WorkspaceId }> };
 };
 
+/**
+ * What a sidebar that groups sessions by what they are at reads too (the Threads plugin, `rail.tsx` there): `waits` is
+ * mounted, showing nothing, and tells `onChange` which sessions' agents wait on a gate, each time that changes.
+ */
+type RailWaits = CodingRailSection & {
+	readonly waits: ComponentType<{ readonly onChange: (sessions: ReadonlySet<WorkspaceId>) => void }>;
+};
+
 /** The section's entry in `CodingRailSections`: below Pinned (10), above Places (50). */
-export const AUTOMATIONS_SECTION: RailTab = {
+export const AUTOMATIONS_SECTION: RailTab & RailWaits = {
 	slot: "body",
 	part: automationPlugin.id("automations"),
 	order: 20,
 	component: AutomationsSection,
 	tab: { title: messages.message("automations"), component: AutomationsTab },
+	waits: Waits,
 };
+
+/** Tells which sessions wait (see `RailWaits`); none where the reader is no owner. */
+function Waits({ onChange }: { readonly onChange: (sessions: ReadonlySet<WorkspaceId>) => void }) {
+	const hold = useHeld(AutomationOverview, {}, READ);
+	const rows = hold.kind === "ready" ? hold.held.data.schedules.rows : undefined;
+	// Told anew only when another session waits: every check changes the rows. Cast: a session is a workspace, by the
+	// same id, which has no space.
+	const waiting = waitingSessions(rows ?? []).join(" ");
+	useEffect(() => {
+		onChange(new Set(waiting === "" ? [] : (waiting.split(" ") as unknown as WorkspaceId[])));
+	}, [onChange, waiting]);
+	return null;
+}
 
 /** The section (see the file's head). */
 function AutomationsSection(_props: { readonly root: WorkspaceId }) {
